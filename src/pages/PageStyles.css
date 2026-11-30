@@ -1155,7 +1155,7 @@
 }
 
 
-/* ── 뒤풀이 좌석 배치: 팀 격자 반응형 — 데스크톱은 가게 격자 열 수, 모바일은 1열 전체 폭 ── */
+/* ── 뒤풀이 좌석 배치: 테이블 격자 반응형 — 데스크톱은 가게 격자 열 수, 모바일은 1열 전체 폭 ── */
 .after-party-team-grid {
   display: grid;
   grid-template-columns: repeat(var(--team-grid-cols, 3), minmax(0, 1fr));

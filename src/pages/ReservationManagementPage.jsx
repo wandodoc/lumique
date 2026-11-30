@@ -971,14 +971,24 @@ export default function ReservationManagementPage() {
 
   // ── 팀(=그룹) 좌석 배치: tables 레코드는 그룹별 정원·격자 위치만 저장한다(groupKey로 그룹과 연결).
   // 과거 배치도의 좌표·좌석 데이터는 지우지 않고 그대로 보존한다. ──
+  // 저장이 서버를 다녀와 화면에 반영되기 전에 다음 조작이 이어지면(번호 입력 후 바로 버튼 클릭 등)
+  // 옛 목록 기준으로 덮어쓰게 되므로, 아직 반영 대기 중인 최신 목록을 ref에 들고 그 위에 이어 쓴다.
+  // patch는 객체 또는 (최신 레코드) => 객체 함수.
+  const pendingTablesRef = useRef(null);
   const upsertGroupTables = (upserts) => {
-    const tables = [...afterPartyTables];
+    const pending = pendingTablesRef.current;
+    const tables = [...(pending && pending.showId === currentShow?.id ? pending.tables : afterPartyTables)];
     upserts.forEach(({ groupId, name, patch }) => {
       const idx = tables.findIndex(t => t.groupKey === groupId);
-      if (idx >= 0) tables[idx] = { ...tables[idx], ...patch };
-      else tables.push({ id: `table-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name, capacity: Math.max(1, Math.floor(Number(currentShow?.afterPartyTableSize)) || 6), groupKey: groupId, ...patch });
+      const resolved = typeof patch === 'function' ? patch(idx >= 0 ? tables[idx] : null) : patch;
+      if (idx >= 0) tables[idx] = { ...tables[idx], ...resolved };
+      else tables.push({ id: `table-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name, capacity: Math.max(1, Math.floor(Number(currentShow?.afterPartyTableSize)) || 6), groupKey: groupId, ...resolved });
     });
-    return saveSeatingPatch({ tables });
+    const marker = { showId: currentShow?.id, tables };
+    pendingTablesRef.current = marker;
+    const task = saveSeatingPatch({ tables });
+    task.finally(() => { if (pendingTablesRef.current === marker) pendingTablesRef.current = null; });
+    return task;
   };
 
   // 직접 만든 그룹(=팀) 이름 변경: 소속 예매·공연자 매핑·팀 레코드를 한 번에 바꾼다 (그룹 탭과 동기화).
@@ -2325,41 +2335,89 @@ export default function ReservationManagementPage() {
                         ...afterPartyEntries.groups.filter(g => g.type === 'unmapped').flatMap(g => g.attendees),
                       ].sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
                       const poolCount = poolOrders.reduce((sum, p) => sum + p.count, 0);
-                      // 격자: 저장된 크기(기본 2×3). 팀이 넘치면 줄만 자동으로 늘려 보여준다.
+                      // 격자: 팀 카드가 아니라 실제 테이블 하나씩을 배치한다. 기존 공연의 테이블은
+                      // 저장된 위치가 없으면 이름순으로 한 번만 기본 위치를 잡고, 이후 이동한 위치만 저장한다.
                       const storedGrid = (currentShow?.seatingGrid && typeof currentShow.seatingGrid === 'object') ? currentShow.seatingGrid : {};
                       const gridCols = Math.max(1, Math.min(8, Math.floor(Number(storedGrid.cols)) || 3));
                       const baseRows = Math.max(1, Math.min(20, Math.floor(Number(storedGrid.rows)) || 2));
-                      const posByCard = new Map();
+                      const tableItems = [];
                       const taken = new Set();
-                      cards.forEach(card => {
-                        const t = afterPartyTables.find(tb => tb.groupKey === card.id);
-                        if (t && Number.isInteger(t.gridRow) && Number.isInteger(t.gridCol) && t.gridRow >= 0 && t.gridCol >= 0 && t.gridCol < gridCols) {
-                          const k = `${t.gridRow}:${t.gridCol}`;
-                          if (!taken.has(k)) { posByCard.set(card.id, [t.gridRow, t.gridCol]); taken.add(k); }
+                      const orderedCards = [...cards].sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko'));
+                      const pending = [];
+                      // 1차: 저장된 위치를 먼저 확정한다 (저장 안 된 테이블이 남의 자리를 차지하지 않도록).
+                      orderedCards.forEach(card => {
+                        const record = tableRecordFor(card);
+                        const layouts = Array.isArray(record?.tableLayouts) ? record.tableLayouts : [];
+                        const count = tableCountFor(card);
+                        for (let tableIndex = 0; tableIndex < count; tableIndex += 1) {
+                          let saved = layouts.find(layout => Number(layout?.tableIndex) === tableIndex);
+                          // 예전(팀 단위) 격자 위치는 그 팀의 첫 테이블 위치로 이어받는다.
+                          if (!saved && tableIndex === 0 && layouts.length === 0) saved = { gridRow: record?.gridRow, gridCol: record?.gridCol };
+                          const item = { id: `${card.id}:${tableIndex}`, card, tableIndex, number: String(saved?.number || '').trim(), gridRow: null, gridCol: null };
+                          const r = saved?.gridRow;
+                          const c = saved?.gridCol;
+                          if (Number.isInteger(r) && Number.isInteger(c) && r >= 0 && c >= 0 && c < gridCols && !taken.has(`${r}:${c}`)) {
+                            item.gridRow = r; item.gridCol = c; taken.add(`${r}:${c}`);
+                          } else pending.push(item);
+                          tableItems.push(item);
                         }
                       });
+                      // 2차: 위치가 없는 테이블은 빈 칸을 앞에서부터 채운다.
                       let scan = 0;
-                      cards.forEach(card => {
-                        if (posByCard.has(card.id)) return;
+                      pending.forEach(item => {
                         while (taken.has(`${Math.floor(scan / gridCols)}:${scan % gridCols}`)) scan += 1;
-                        const r = Math.floor(scan / gridCols);
-                        const c = scan % gridCols;
-                        taken.add(`${r}:${c}`);
-                        posByCard.set(card.id, [r, c]);
+                        item.gridRow = Math.floor(scan / gridCols);
+                        item.gridCol = scan % gridCols;
+                        taken.add(`${item.gridRow}:${item.gridCol}`);
                       });
-                      const neededRows = posByCard.size ? Math.max(...[...posByCard.values()].map(([r]) => r)) + 1 : 0;
+                      // 번호를 적지 않은 테이블은 아직 쓰이지 않은 가장 작은 숫자를 기본 번호로 보여 준다.
+                      const usedNumbers = new Set(tableItems.map(item => item.number).filter(Boolean));
+                      let nextNumber = 1;
+                      tableItems.forEach(item => {
+                        if (item.number) return;
+                        while (usedNumbers.has(String(nextNumber))) nextNumber += 1;
+                        item.number = String(nextNumber);
+                        usedNumbers.add(item.number);
+                      });
+                      const neededRows = tableItems.length ? Math.max(...tableItems.map(item => item.gridRow)) + 1 : 0;
                       const gridRows = Math.max(baseRows, neededRows);
-                      const cardAt = (r, c) => cards.find(card => { const pos = posByCard.get(card.id); return pos && pos[0] === r && pos[1] === c; });
-                      const dropTeam = (r, c) => {
-                        const dropped = cards.find(x => x.id === teamDragId);
+                      const tableAt = (r, c) => tableItems.find(item => item.gridRow === r && item.gridCol === c);
+                      // 현재 화면의 모든 테이블 위치·번호를 그대로 저장용 목록으로 만든다. 한 번 손대면 전체가 고정되어
+                      // 이후 팀/테이블이 늘어도 기존 테이블이 밀려나지 않는다.
+                      // 레코드가 아직 없는 팀은 건드리지 않는다(빈 그룹이 레코드 때문에 계속 남는 것을 막음) — 직접 바뀌는 팀만 예외.
+                      const layoutUpserts = (overrides = new Map(), { transform = null, extra = new Map() } = {}) => {
+                        const touched = new Set([...extra.keys()]);
+                        tableItems.forEach(item => { if (overrides.has(item.id)) touched.add(item.card.id); });
+                        return cards.filter(card => tableRecordFor(card) || touched.has(card.id)).map(card => ({
+                          groupId: card.id,
+                          name: card.name,
+                          patch: (latest) => {
+                            const latestLayouts = Array.isArray(latest?.tableLayouts) ? latest.tableLayouts : [];
+                            const tableLayouts = [];
+                            tableItems.forEach(item => {
+                              if (item.card.id !== card.id) return;
+                              const saved = latestLayouts.find(l => Number(l?.tableIndex) === item.tableIndex);
+                              let layout = { tableIndex: item.tableIndex, gridRow: item.gridRow, gridCol: item.gridCol, number: (saved && String(saved.number || '').trim()) || item.number, ...(overrides.get(item.id) || {}) };
+                              if (transform) layout = transform(item, layout);
+                              if (layout) tableLayouts.push(layout);
+                            });
+                            return { tableLayouts, ...(extra.get(card.id) || {}) };
+                          },
+                        }));
+                      };
+                      const dropTable = (r, c) => {
+                        const dropped = tableItems.find(item => item.id === teamDragId);
                         setTeamDragId(null);
-                        if (!dropped) return;
-                        const prev = posByCard.get(dropped.id);
-                        if (prev && prev[0] === r && prev[1] === c) return;
-                        const occupant = cardAt(r, c);
-                        const ups = [{ groupId: dropped.id, name: dropped.name, patch: { gridRow: r, gridCol: c } }];
-                        if (occupant && occupant.id !== dropped.id && prev) ups.push({ groupId: occupant.id, name: occupant.name, patch: { gridRow: prev[0], gridCol: prev[1] } });
-                        upsertGroupTables(ups);
+                        if (!dropped || (dropped.gridRow === r && dropped.gridCol === c)) return;
+                        const occupant = tableAt(r, c);
+                        const overrides = new Map([[dropped.id, { gridRow: r, gridCol: c }]]);
+                        if (occupant) overrides.set(occupant.id, { gridRow: dropped.gridRow, gridCol: dropped.gridCol });
+                        upsertGroupTables(layoutUpserts(overrides));
+                      };
+                      const changeTableNumber = (item, value) => {
+                        const number = String(value || '').trim().slice(0, 8);
+                        if (!number || number === item.number) return null;
+                        return upsertGroupTables(layoutUpserts(new Map([[item.id, { number }]])));
                       };
                       const addTeam = () => {
                         const label = String(window.prompt('새 팀(그룹) 이름을 입력하세요') || '').trim();
@@ -2375,8 +2433,8 @@ export default function ReservationManagementPage() {
                       };
                       const addTable = (card) => {
                         const nextCount = tableCountFor(card) + 1;
-                        upsertGroupTables([{ groupId: card.id, name: card.name, patch: { tableCount: nextCount } }]);
-                        showAfterPartyToast(`${card.name} 테이블을 ${nextCount}개로 추가했습니다.`);
+                        upsertGroupTables(layoutUpserts(new Map(), { extra: new Map([[card.id, { tableCount: nextCount }]]) }));
+                        showAfterPartyToast(`${card.name} 테이블을 추가했습니다. 원하는 칸으로 옮겨 주세요.`);
                       };
                       const deleteEmptyTable = (card, tableIndex) => {
                         const tableCount = tableCountFor(card);
@@ -2398,8 +2456,15 @@ export default function ReservationManagementPage() {
                           .filter(index => index !== tableIndex)
                           .map(index => (index > tableIndex ? index - 1 : index));
                         const nextCount = tableCount - 1;
-                        upsertGroupTables([{ groupId: card.id, name: card.name, patch: { tableCount: nextCount, addedChairTableIndexes: nextChairIndexes, seatOrder: keys } }]);
-                        showAfterPartyToast(`${card.name} 테이블 ${tableIndex + 1}을(를) 삭제했습니다.`);
+                        upsertGroupTables(layoutUpserts(new Map(), {
+                          transform: (item, layout) => {
+                            if (item.card.id !== card.id) return layout;
+                            if (item.tableIndex === tableIndex) return null;
+                            return item.tableIndex > tableIndex ? { ...layout, tableIndex: item.tableIndex - 1 } : layout;
+                          },
+                          extra: new Map([[card.id, { tableCount: nextCount, addedChairTableIndexes: nextChairIndexes, seatOrder: keys }]]),
+                        }));
+                        showAfterPartyToast(`${card.name} 테이블을 삭제했습니다.`);
                       };
                       const toggleAddedChair = (card, tableIndex) => {
                         const record = tableRecordFor(card);
@@ -2418,7 +2483,7 @@ export default function ReservationManagementPage() {
                         }
                         while (keys.length && keys[keys.length - 1] === null) keys.pop();
                         upsertGroupTables([{ groupId: card.id, name: card.name, patch: { tableCount, addedChairTableIndexes: [...chairs].sort((a, b) => a - b), seatOrder: keys } }]);
-                        showAfterPartyToast(chairs.has(tableIndex) ? `${card.name} 테이블 ${tableIndex + 1}에 추가 의자를 붙였습니다.` : `${card.name} 테이블 ${tableIndex + 1}의 추가 의자를 뺐습니다.`);
+                        showAfterPartyToast(chairs.has(tableIndex) ? `${card.name} 테이블에 추가 의자를 붙였습니다.` : `${card.name} 테이블의 추가 의자를 뺐습니다.`);
                       };
                       const moveUnitToSeat = (card, dragKey, targetIdx) => {
                         const slots = [...(slotsByCard.get(card.id) || [])];
@@ -2548,7 +2613,7 @@ export default function ReservationManagementPage() {
                                   onBlur={e => { const n = Math.max(1, Math.min(8, Math.floor(Number(e.target.value)) || gridCols)); if (n !== gridCols) saveSeatingPatch({ seatingGrid: { rows: baseRows, cols: n } }); }}
                                   style={{ width: 46, padding: '5px 6px', border: '1px solid #cbd5e1', borderRadius: 7, fontWeight: 800, textAlign: 'center', fontSize: 12 }} />
                               </label>
-                              <span style={{ fontSize: 11, color: '#94a3b8' }}>팀 머리글(⠿)을 잡아 원하는 칸으로 드래그하면 가게 테이블 위치대로 배치됩니다. 두 팀을 겹치면 자리를 서로 바꿉니다.</span>
+                              <span style={{ fontSize: 11, color: '#94a3b8' }}>테이블 머리글(⠿)을 잡아 원하는 칸으로 드래그하면 테이블마다 따로 옮길 수 있습니다. 다른 테이블 위에 놓으면 자리를 서로 바꿉니다.</span>
                               <span style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                 <span style={{ fontSize: 12, fontWeight: 800, color: '#334155' }}>뒤풀이 장소</span>
                                 <input type="text" aria-label="뒤풀이 장소 이름" key={`vn:${venueName}`} defaultValue={venueName} placeholder="예: OO호프 2층"
@@ -2656,7 +2721,7 @@ export default function ReservationManagementPage() {
                             )}
                           </div>
 
-                          {/* 팀 격자 */}
+                          {/* 테이블 격자: 팀 카드가 아니라 테이블 하나가 격자 한 칸을 차지한다 */}
                           <div className="after-party-team-grid" style={{ '--team-grid-cols': gridCols }}>
                             {cards.length === 0 && (
                               <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: '#94a3b8', fontSize: 13, padding: '20px 0' }}>아직 팀이 없습니다. '+ 팀 추가'를 누르거나 그룹 탭에서 그룹을 만들면 여기 나타납니다.</div>
@@ -2664,58 +2729,74 @@ export default function ReservationManagementPage() {
                             {cards.length > 0 && Array.from({ length: gridRows * gridCols }, (_, idx) => {
                               const r = Math.floor(idx / gridCols);
                               const c = idx % gridCols;
-                              const card = cardAt(r, c);
-                              if (!card) {
+                              const item = tableAt(r, c);
+                              if (!item) {
                                 return (
                                   <div key={`slot-${r}-${c}`}
                                     onDragOver={isAdmin ? (e => e.preventDefault()) : undefined}
-                                    onDrop={isAdmin ? (e => { e.preventDefault(); dropTeam(r, c); }) : undefined}
+                                    onDrop={isAdmin ? (e => { e.preventDefault(); if (unitDrag) { setUnitDrag(null); return; } dropTable(r, c); }) : undefined}
                                     className="after-party-grid-slot"
                                     style={{ minHeight: 110, border: '1.5px dashed #cbd5e1', borderRadius: 12, background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#cbd5e1', fontSize: 12, fontWeight: 700 }}>
                                     빈 자리
                                   </div>
                                 );
                               }
-                              const units = unitsByCard.get(card.id) || [];
+                              const card = item.card;
+                              const ti = item.tableIndex;
                               const slots = slotsByCard.get(card.id) || [];
-                              const cap = tableCapacityFor(card, tableCountFor(card));
+                              const chunkCount = tableCountFor(card);
+                              const addedChairIndexes = chairIndexesFor(card, chunkCount);
+                              const tableCapacities = Array.from({ length: chunkCount }, (_, index) => defaultCap + (addedChairIndexes.has(index) ? 1 : 0));
+                              const startIdx = tableCapacities.slice(0, ti).reduce((sum, capacity) => sum + capacity, 0);
+                              const count = tableCapacities[ti];
+                              const hasAddedChair = addedChairIndexes.has(ti);
+                              const seated = slots.slice(startIdx, startIdx + count).filter(Boolean).length;
                               const displayName = card.kind === 'perf' && card.performers.length > 1
                                 ? card.performers.map(member => member.name).join(' · ')
                                 : card.name;
-                              const isEditing = cellEdit?.teamId === card.id;
+                              const isEditing = cellEdit?.teamId === card.id && cellEdit?.slotIdx >= startIdx && cellEdit?.slotIdx < startIdx + count;
                               const query = (cellEdit?.query || '').replace(/\s+/g, '').toLowerCase();
                               const menuItems = isEditing ? menuItemsFor(card).filter(it => !query || it.name.replace(/\s+/g, '').toLowerCase().includes(query)) : [];
+                              const headBtn = { border: '1px solid #e2e8f0', background: '#fff', borderRadius: 6, cursor: 'pointer', padding: '2px 6px', fontSize: 10, fontWeight: 800, whiteSpace: 'nowrap' };
                               return (
-                                <div key={card.id}
+                                <div key={item.id}
                                   onDragOver={isAdmin ? (e => e.preventDefault()) : undefined}
-                                  onDrop={isAdmin ? (e => { e.preventDefault(); if (unitDrag) { if (unitDrag.teamId !== card.id) moveUnitToTeam(unitDrag, card); setUnitDrag(null); return; } dropTeam(r, c); }) : undefined}
-                                  style={{ border: '1px solid #e2e8f0', borderRadius: 12, background: '#fff', minWidth: 0, opacity: teamDragId === card.id ? 0.5 : 1 }}>
+                                  onDrop={isAdmin ? (e => { e.preventDefault(); if (unitDrag) { if (unitDrag.teamId !== card.id) moveUnitToTeam(unitDrag, card, startIdx); else { const free = Array.from({ length: count }, (_, k) => startIdx + k).find(gi => !slots[gi]); if (free !== undefined) moveUnitToSeat(card, unitDrag.key, free); } setUnitDrag(null); return; } dropTable(r, c); }) : undefined}
+                                  style={{ border: `1.5px solid ${hasAddedChair ? '#93c5fd' : '#cbd5e1'}`, borderRadius: 12, background: '#fff', minWidth: 0, opacity: teamDragId === item.id ? 0.5 : 1 }}>
                                   <div draggable={isAdmin}
-                                    onDragStart={isAdmin ? (() => setTeamDragId(card.id)) : undefined}
+                                    onDragStart={isAdmin ? (() => setTeamDragId(item.id)) : undefined}
                                     onDragEnd={isAdmin ? (() => setTeamDragId(null)) : undefined}
-                                    style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 9px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', borderRadius: '12px 12px 0 0', cursor: isAdmin ? 'grab' : 'default' }}>
-                                    {isAdmin && <span aria-hidden="true" style={{ color: '#94a3b8', fontSize: 13 }}>⠿</span>}
-                                    {card.kind === 'group' && isAdmin ? (
-                                      <input type="text" aria-label="팀 이름" key={`tn:${card.id}:${card.name}`} defaultValue={card.name}
-                                        onBlur={e => { const v = e.target.value.trim(); if (v && v !== card.name) renameTeamLabel(card, v); }}
-                                        style={{ flex: 1, minWidth: 0, border: '1px solid transparent', background: 'transparent', fontWeight: 800, fontSize: 13, borderRadius: 6, padding: '3px 5px' }} />
-                                    ) : (
-                                      <span title={card.kind === 'perf' ? '함께 배치된 공연자를 모두 표시합니다' : undefined} style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 13, padding: '3px 5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{card.kind === 'perf' ? '🎤 ' : '🏷️ '}{displayName}</span>
-                                    )}
-                                    <span title="정원은 기본 정원 × 테이블 수로 자동 계산됩니다" style={{ fontSize: 12, fontWeight: 800, color: units.length === cap ? '#047857' : '#475569', whiteSpace: 'nowrap' }}>{units.length}/{cap}</span>
-                                    <span style={{ fontSize: 11, fontWeight: 800, color: '#64748b', whiteSpace: 'nowrap' }}>{tableCountFor(card)}테이블</span>
-                                    {isAdmin && <button type="button" aria-label={`${displayName} 테이블 추가`} title="빈 테이블을 하나 추가합니다" onClick={() => addTable(card)} style={{ border: '1px solid #cbd5e1', background: '#fff', color: '#2563eb', borderRadius: 6, cursor: 'pointer', padding: '2px 6px', fontSize: 11, fontWeight: 800 }}>+ 테이블</button>}
-                                    {isAdmin && card.kind === 'group' && (
-                                      <button type="button" aria-label="팀 삭제" title="이 팀(그룹)을 삭제합니다" onClick={() => removeTeam(card)} style={{ border: 'none', background: 'none', color: '#dc2626', fontWeight: 800, cursor: 'pointer', padding: '0 2px', fontSize: 13 }}>✕</button>
+                                    style={{ padding: '6px 8px', background: hasAddedChair ? '#eff6ff' : '#f8fafc', borderBottom: '1px solid #e2e8f0', borderRadius: '11px 11px 0 0', cursor: isAdmin ? 'grab' : 'default', display: 'grid', gap: 4 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                                      {isAdmin && <span aria-hidden="true" style={{ color: '#94a3b8', fontSize: 13 }}>⠿</span>}
+                                      {isAdmin ? (
+                                        <input type="text" aria-label="테이블 번호" title="테이블 번호 (직접 입력)" maxLength={8} key={`no:${item.id}:${item.number}`} defaultValue={item.number}
+                                          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                                          onBlur={e => { const el = e.target; const task = changeTableNumber(item, el.value); if (!task) { el.value = item.number; return; } task.then(ok => { if (!ok && el.isConnected) el.value = item.number; }); }}
+                                          style={{ width: 40, flexShrink: 0, padding: '2px 4px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', fontWeight: 900, fontSize: 13, textAlign: 'center', color: '#111827' }} />
+                                      ) : (
+                                        <span style={{ flexShrink: 0, minWidth: 24, padding: '2px 6px', borderRadius: 6, background: '#111827', color: '#fff', fontWeight: 900, fontSize: 12, textAlign: 'center' }}>{item.number}</span>
+                                      )}
+                                      {card.kind === 'group' && isAdmin ? (
+                                        <input type="text" aria-label="팀 이름" key={`tn:${item.id}:${card.name}`} defaultValue={card.name}
+                                          onBlur={e => { const v = e.target.value.trim(); if (v && v !== card.name) renameTeamLabel(card, v); else e.target.value = card.name; }}
+                                          style={{ flex: 1, minWidth: 0, border: '1px solid transparent', background: 'transparent', fontWeight: 800, fontSize: 12, borderRadius: 6, padding: '2px 4px', color: '#334155' }} />
+                                      ) : (
+                                        <span title={displayName} style={{ flex: 1, minWidth: 0, fontWeight: 800, fontSize: 12, color: '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{card.kind === 'perf' ? '🎤 ' : '🏷️ '}{displayName}</span>
+                                      )}
+                                      <span title={`${defaultCap}인석${hasAddedChair ? ' + 추가 의자' : ''}`} style={{ fontSize: 12, fontWeight: 800, color: seated === count ? '#047857' : '#475569', whiteSpace: 'nowrap' }}>{seated}/{count}</span>
+                                    </div>
+                                    {isAdmin && (
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                                        <button type="button" onClick={() => toggleAddedChair(card, ti)} style={{ ...headBtn, color: hasAddedChair ? '#dc2626' : '#2563eb' }}>{hasAddedChair ? '의자 제거' : '+ 의자'}</button>
+                                        <button type="button" aria-label={`${displayName} 테이블 추가`} title="이 팀의 빈 테이블을 하나 더 만듭니다" onClick={() => addTable(card)} style={{ ...headBtn, color: '#2563eb' }}>+ 테이블</button>
+                                        {chunkCount > 1 && <button type="button" aria-label={`테이블 ${item.number} 삭제`} title="비어 있는 테이블만 삭제할 수 있습니다" onClick={() => deleteEmptyTable(card, ti)} style={{ ...headBtn, color: '#dc2626' }}>테이블 삭제</button>}
+                                        {card.kind === 'group' && <button type="button" aria-label="팀 삭제" title="이 팀(그룹)을 삭제합니다" onClick={() => removeTeam(card)} style={{ ...headBtn, color: '#dc2626', marginLeft: 'auto' }}>팀 삭제</button>}
+                                      </div>
                                     )}
                                   </div>
                                   {(() => {
-                                    // ── 테이블 단위 박스: 기본 정원만큼씩 끊어 실제 테이블 1개를 테두리로 보여준다.
-                                    // 셀을 드래그해서 같은 팀 안의 다른 자리(다른 테이블 포함)로 옮길 수 있다. ──
-                                    const teamTable = afterPartyTables.find(tb => tb.groupKey === card.id);
-                                    const chunkCount = tableCountFor(card);
-                                    const addedChairIndexes = chairIndexesFor(card, chunkCount);
-                                    const tableCapacities = Array.from({ length: chunkCount }, (_, index) => defaultCap + (addedChairIndexes.has(index) ? 1 : 0));
+                                    const teamTable = tableRecordFor(card);
                                     const repIds = Array.isArray(teamTable?.repIds) ? teamTable.repIds : [];
                                     const renderUnitCell = (u, globalIdx, idxInChunk, isAddedChair = false) => {
                                       const isRep = repIds.includes(u.key);
@@ -2840,28 +2921,12 @@ export default function ReservationManagementPage() {
                                       </div>
                                     );
                                     return (
-                                      <div style={{ display: 'grid', gap: 6, padding: 6 }}>
-                                        {Array.from({ length: chunkCount }, (_, ti) => {
-                                          const startIdx = tableCapacities.slice(0, ti).reduce((sum, capacity) => sum + capacity, 0);
-                                          const count = tableCapacities[ti];
-                                          const hasAddedChair = addedChairIndexes.has(ti);
-                                          return (
-                                            <div key={`tbl-${ti}`} style={{ border: '1.5px solid #cbd5e1', borderRadius: 8, overflow: 'hidden', background: '#fff' }}>
-                                              <div style={{ fontSize: 10, fontWeight: 800, color: '#64748b', padding: '3px 8px', background: hasAddedChair ? '#eff6ff' : '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: 6 }}>
-                                                <span>테이블 {ti + 1} · {defaultCap}인석{hasAddedChair ? ' + 추가 의자' : ''}</span>
-                                                {isAdmin && <button type="button" onClick={() => toggleAddedChair(card, ti)} style={{ marginLeft: 'auto', border: 'none', background: 'transparent', color: hasAddedChair ? '#dc2626' : '#2563eb', cursor: 'pointer', padding: 0, fontSize: 10, fontWeight: 800 }}>{hasAddedChair ? '의자 제거' : '+ 의자'}</button>}
-                                                {isAdmin && chunkCount > 1 && <button type="button" aria-label={`테이블 ${ti + 1} 삭제`} title="비어 있는 테이블만 삭제할 수 있습니다" onClick={() => deleteEmptyTable(card, ti)} style={{ border: 'none', background: 'transparent', color: '#dc2626', cursor: 'pointer', padding: 0, fontSize: 10, fontWeight: 800 }}>테이블 삭제</button>}
-                                              </div>
-                                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
-                                                {Array.from({ length: count }, (_, k) => {
-                                                  const gi = startIdx + k;
-                                                  const slotUnit = slots[gi];
-                                                  const isAddedChair = hasAddedChair && k === count - 1;
-                                                  return slotUnit ? renderUnitCell(slotUnit, gi, k, isAddedChair) : renderEmptyCell(gi, k, isAddedChair);
-                                                })}
-                                              </div>
-                                            </div>
-                                          );
+                                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderRadius: '0 0 11px 11px', overflow: 'hidden' }}>
+                                        {Array.from({ length: count }, (_, k) => {
+                                          const gi = startIdx + k;
+                                          const slotUnit = slots[gi];
+                                          const isAddedChair = hasAddedChair && k === count - 1;
+                                          return slotUnit ? renderUnitCell(slotUnit, gi, k, isAddedChair) : renderEmptyCell(gi, k, isAddedChair);
                                         })}
                                       </div>
                                     );
