@@ -730,7 +730,19 @@ export default function ShowSettlementCard({
         <div onClick={() => setReceiptView(null)} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(15, 23, 42, .55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div onClick={event => event.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 14, maxWidth: 'min(92vw, 560px)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10, overflow: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <strong style={{ fontSize: 13 }}>증빙 · {receiptView.label}</strong>
+              {(() => {
+                // 어떤 지출의 증빙인지 한눈에 보이도록 항목 아래에 메모·날짜·금액을 함께 적는다.
+                const current = settlement.expenses.find(x => x.id === receiptView.id);
+                const memo = current ? memoOf(current) : '';
+                const detail = current ? [current.date, won(current.amount), String(current.paidBy || '').trim() ? `선결제: ${String(current.paidBy).trim()}` : ''].filter(Boolean).join(' · ') : '';
+                return (
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ fontSize: 13 }}>증빙 · {receiptView.label}</strong>
+                    {memo && <div style={{ marginTop: 3, fontSize: 14, fontWeight: 800, color: '#111827', overflowWrap: 'anywhere' }}>{memo}</div>}
+                    {detail && <div style={{ marginTop: 2, fontSize: 11, color: '#64748b' }}>{detail}</div>}
+                  </div>
+                );
+              })()}
               <button type="button" aria-label="닫기" onClick={() => setReceiptView(null)} style={{ border: 'none', background: 'none', fontWeight: 800, color: '#64748b', cursor: 'pointer', fontSize: 14 }}>✕</button>
             </div>
             {receiptView.loading ? (
