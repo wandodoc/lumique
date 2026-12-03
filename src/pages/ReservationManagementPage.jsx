@@ -35,6 +35,23 @@ const downloadCsv = (filename, rows) => {
 // 하이픈 제거 함수 (연락처 하이픈 무관 검색용)
 const stripHyphens = (s) => String(s || '').replace(/-/g, '');
 
+// ── 티켓 양도: 예매자(구매자) 기록은 그대로 두고, 실제로 오는 사람 이름만 transferNames에 따로 적는다. ──
+const transferNamesOf = (o) => (Array.isArray(o?.transferNames) ? o.transferNames.map(n => String(n || '').trim()).filter(Boolean) : []);
+// 한 줄로 보여 줄 실제 참석자 이름. 양도가 없으면 예매자명 그대로, 일부만 양도했으면 예매자도 함께 적는다.
+const attendeeLabelOf = (o) => {
+  const buyer = o?.audienceName || '(이름없음)';
+  const names = transferNamesOf(o);
+  if (names.length === 0) return buyer;
+  return names.length >= Math.max(1, Number(o?.ticketCount) || 1) ? names.join(', ') : [...names, buyer].join(', ');
+};
+// 뒤풀이 좌석 한 칸씩의 이름: 양도받은 사람을 먼저 앉히고, 남는 자리는 예매자 이름으로 채운다.
+const seatNamesOf = (o, count) => {
+  const buyer = o?.audienceName || '(이름없음)';
+  const names = transferNamesOf(o).slice(0, count);
+  const rest = count - names.length;
+  return [...names, ...Array.from({ length: rest }, (_, i) => (rest > 1 ? `${buyer} (${i + 1})` : buyer))];
+};
+
 function StatCard({ label, value, color = '#111827' }) {
   return (
     <div className="card card-pad" style={{ display: 'grid', gap: 6, background: '#fff', border: '1px solid var(--slate-100)' }}>
@@ -575,7 +592,8 @@ export default function ReservationManagementPage() {
     return orders.filter((order) => {
       if (concertId && !filterOrdersForShow([order], concertId).length) return false;
       
-      const nameMatch = String(order.audienceName || '').toLowerCase().includes(q);
+      const nameMatch = String(order.audienceName || '').toLowerCase().includes(q)
+        || transferNamesOf(order).some(name => name.toLowerCase().includes(q));
       const phoneMatch = qStripped.length > 0 && stripHyphens(order.phone).includes(qStripped);
       
       const matchesSearch = !q || nameMatch || phoneMatch;
@@ -794,7 +812,7 @@ export default function ReservationManagementPage() {
       return {
         type: 'unassigned',
         key: `order:${o.id}`,
-        label: o.audienceName || '(이름없음)',
+        label: attendeeLabelOf(o),
         member: null,
         originalInviterName: (o.inviterName && o.inviterName !== '없음') ? o.inviterName : '',
       };
@@ -808,7 +826,7 @@ export default function ReservationManagementPage() {
       const firstName = o.inviterName.split(',')[0]?.trim() || o.inviterName;
       return { type: 'unmapped', key: `text:${firstName}`, label: firstName, member: null };
     }
-    return { type: 'unassigned', key: `order:${o.id}`, label: o.audienceName || '(이름없음)', member: null, originalInviterName: '' };
+    return { type: 'unassigned', key: `order:${o.id}`, label: attendeeLabelOf(o), member: null, originalInviterName: '' };
   };
 
   // 뒤풀이 참여자를 공연자/미매핑 텍스트/관리용 텍스트 그룹은 그룹으로 묶고,
@@ -824,7 +842,7 @@ export default function ReservationManagementPage() {
       if (count <= 0) continue;
       const attendee = {
         orderId: o.id,
-        name: o.audienceName || '(이름없음)',
+        name: attendeeLabelOf(o),
         phone: o.phone || '',
         count,
         createdAt: o.createdAt || null,
@@ -1033,7 +1051,7 @@ export default function ReservationManagementPage() {
       const rawInviter = (o.inviterName && o.inviterName !== '없음') ? o.inviterName : '';
       rows.push({
         key: `order:${o.id}`, kind: 'order', order: o, orderId: o.id,
-        name: o.audienceName || '(이름없음)', phone: o.phone || '', count,
+        name: attendeeLabelOf(o), phone: o.phone || '', count,
         type: c.type,
         groupLabel: c.type === 'performer' ? c.member.name : c.type === 'group' ? c.label : '',
         selectValue: c.type === 'performer' ? `member:${c.member.id}` : c.type === 'group' ? `group:${c.label}` : c.type === 'unassigned' ? 'unassigned' : 'unmapped',
@@ -1257,13 +1275,14 @@ export default function ReservationManagementPage() {
   };
 
   const exportCsv = () => {
-    const headers = ['예매자명', '연락처', '신청 매수', '가격 구간', '결제 금액', '결제 방식', '뒤풀이 참여자 수', '초대자', '남기신 말씀', '신청 시간', '입금 여부', '입장 여부'];
+    const headers = ['예매자명', '양도받은 사람', '연락처', '신청 매수', '가격 구간', '결제 금액', '결제 방식', '뒤풀이 참여자 수', '초대자', '남기신 말씀', '신청 시간', '입금 여부', '입장 여부'];
     const rows = [
       headers,
       ...visibleOrders.map((o) => {
         const duesMember = o.duesMemberId ? members.find(m => m.id === o.duesMemberId) : null;
         return [
           o.audienceName || '',
+          transferNamesOf(o).join(', '),
           o.phone || '',
           o.ticketCount || 0,
           o.priceTierLabel || '-',
@@ -1303,6 +1322,20 @@ export default function ReservationManagementPage() {
     const saved = await firebaseStorage.patchOrders(list => list.map((o) => (o.id === id ? { ...o, ...patch } : o)));
     if (!Array.isArray(saved)) { setMappingErrorMsg(SERVER_SAVE_FAILED_MSG); return; }
     setOrders(saved);
+  };
+
+  // 티켓 양도 입력 (관리자 전용) — 예매자명은 그대로 두고 양도받은 사람 이름만 추가/수정/삭제한다.
+  const editTransfer = async (order) => {
+    if (!isAdmin || dataLoadFailed) return;
+    const max = Math.max(1, Number(order.ticketCount) || 1);
+    const input = window.prompt(
+      `${order.audienceName || '이름없음'}님 티켓(${max}매)을 양도받은 사람 이름을 입력하세요.\n여러 명이면 쉼표(,)로 구분하고, 비워 두면 양도 표시를 지웁니다.`,
+      transferNamesOf(order).join(', ')
+    );
+    if (input === null) return;
+    const names = input.split(/[,，、\n]/).map(name => name.trim()).filter(Boolean);
+    if (names.length > max) { window.alert(`티켓이 ${max}매라서 ${max}명까지만 입력할 수 있습니다.`); return; }
+    await updateOrder(order.id, { transferNames: names });
   };
 
   // 예매 내역 삭제 (관리자 전용) — 테스트 신청이나 취소 요청 등을 되돌릴 수 없이 완전히 제거한다.
@@ -1431,8 +1464,17 @@ export default function ReservationManagementPage() {
         );
       case 'audienceName':
         return (
-          <td key={colId} style={{ padding: '14px 8px', textAlign: 'center', fontWeight: 800, color: 'var(--slate-900)', fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: cellWidth, boxSizing: 'border-box' }}>
-            {o.audienceName}
+          <td key={colId} style={{ padding: '14px 8px', textAlign: 'center', fontWeight: 800, color: 'var(--slate-900)', fontSize: 15, overflow: 'hidden', whiteSpace: 'nowrap', width: cellWidth, boxSizing: 'border-box' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 0 }}>
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.audienceName}</span>
+              {isAdmin && (
+                <button type="button" aria-label={`${o.audienceName || '이름없음'} 티켓 양도 입력`} title="티켓 양도: 양도받은 사람 이름 입력/수정" onClick={() => editTransfer(o)}
+                  style={{ flexShrink: 0, border: 'none', background: 'none', padding: '0 2px', color: transferNamesOf(o).length ? '#2563eb' : '#cbd5e1', cursor: 'pointer', fontSize: 13, fontWeight: 800, lineHeight: 1 }}>⇄</button>
+              )}
+            </div>
+            {transferNamesOf(o).length > 0 && (
+              <div title={`양도받은 사람: ${transferNamesOf(o).join(', ')}`} style={{ marginTop: 2, fontSize: 11, fontWeight: 700, color: '#2563eb', overflow: 'hidden', textOverflow: 'ellipsis' }}>→ {transferNamesOf(o).join(', ')}</div>
+            )}
           </td>
         );
       case 'phone':
@@ -1856,7 +1898,7 @@ export default function ReservationManagementPage() {
                 return (
                   <div key={`m-${o.id}`} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 12px', display: 'grid', gap: 6 }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <strong style={{ fontSize: 14, color: '#111827', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.audienceName || '(이름없음)'} <span style={{ color: '#64748b', fontWeight: 700 }}>· {o.ticketCount}매</span></strong>
+                      <strong style={{ fontSize: 14, color: '#111827', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.audienceName || '(이름없음)'}{transferNamesOf(o).length > 0 && <span style={{ color: '#2563eb', fontWeight: 700 }}> → {transferNamesOf(o).join(', ')}</span>} <span style={{ color: '#64748b', fontWeight: 700 }}>· {o.ticketCount}매</span>{isAdmin && <button type="button" aria-label="티켓 양도 입력" title="티켓 양도: 양도받은 사람 이름 입력/수정" onClick={() => editTransfer(o)} style={{ border: 'none', background: 'none', padding: '0 4px', color: transferNamesOf(o).length ? '#2563eb' : '#94a3b8', cursor: 'pointer', fontSize: 13, fontWeight: 800 }}>⇄</button>}</strong>
                       <button type="button" disabled={!isAdmin} onClick={() => toggleDeposit(o)}
                         style={{ padding: '4px 10px', borderRadius: 8, border: 'none', background: paid ? '#059669' : '#e2e8f0', color: paid ? '#fff' : '#475569', fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap', cursor: isAdmin ? 'pointer' : 'default' }}>{paid ? '✓ 입금 완료' : (o.depositStatus || '입금 대기')}</button>
                     </div>
@@ -2260,10 +2302,10 @@ export default function ReservationManagementPage() {
                       const unitsForCard = (card) => {
                         const units = [];
                         [...card.performers].sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko')).forEach(m => units.push({ key: `p:${m.id}`, kind: 'perf', memberId: m.id, name: m.name, isHost: card.kind === 'perf' && m.id === card.memberId }));
-                        [...(card.orders || [])].sort((a, b) => String(a.audienceName || '').localeCompare(String(b.audienceName || ''), 'ko')).forEach(o => {
+                        [...(card.orders || [])].sort((a, b) => attendeeLabelOf(a).localeCompare(attendeeLabelOf(b), 'ko')).forEach(o => {
                           const count = effectiveAfterPartyCount(o);
-                          const nm = o.audienceName || '(이름없음)';
-                          for (let i = 0; i < count; i += 1) units.push({ key: `a:${o.id}:${i}`, kind: 'att', order: o, name: count > 1 ? `${nm} (${i + 1})` : nm, orderCount: count });
+                          const seatNames = seatNamesOf(o, count);
+                          for (let i = 0; i < count; i += 1) units.push({ key: `a:${o.id}:${i}`, kind: 'att', order: o, name: seatNames[i], orderCount: count });
                         });
                         // 관리자가 드래그로 정한 자리 순서가 있으면 그 순서를 우선하고, 나머지는 가나다순으로 뒤에 붙인다.
                         const seatOrder = afterPartyTables.find(tb => tb.groupKey === card.id)?.seatOrder;
@@ -2513,7 +2555,7 @@ export default function ReservationManagementPage() {
                         if (!srcUnit) return;
                         const item = srcUnit.kind === 'perf'
                           ? { kind: 'perf', memberId: srcUnit.memberId, name: srcUnit.name, count: 1 }
-                          : { kind: 'att', order: srcUnit.order, name: srcUnit.order.audienceName || '(이름없음)', count: srcUnit.orderCount || 1 };
+                          : { kind: 'att', order: srcUnit.order, name: attendeeLabelOf(srcUnit.order), count: srcUnit.orderCount || 1 };
                         placeItem(item, card, slotIdx);
                       };
                       const placeItem = async (item, card, slotIdx = null) => {
@@ -2570,7 +2612,7 @@ export default function ReservationManagementPage() {
                         cards.forEach(other => {
                           if (other.id === card.id) return;
                           (other.orders || []).forEach(o => {
-                            items.push({ key: `o:${o.id}`, kind: 'att', order: o, name: o.audienceName || '(이름없음)', count: effectiveAfterPartyCount(o), hint: '', from: other.name });
+                            items.push({ key: `o:${o.id}`, kind: 'att', order: o, name: attendeeLabelOf(o), count: effectiveAfterPartyCount(o), hint: '', from: other.name });
                           });
                           other.performers.forEach(m => {
                             items.push({ key: `p:${m.id}`, kind: 'perf', memberId: m.id, name: m.name, count: 1, hint: '', from: other.name });
@@ -2841,7 +2883,8 @@ export default function ReservationManagementPage() {
                                               const rawInviter = (o.inviterName && o.inviterName !== '없음') ? o.inviterName : '';
                                               body = (
                                                 <>
-                                                  <div style={{ fontWeight: 800, fontSize: 13, color: '#111827' }}>{o.audienceName || '(이름없음)'} · 뒤풀이 {u.orderCount}명</div>
+                                                  <div style={{ fontWeight: 800, fontSize: 13, color: '#111827' }}>{attendeeLabelOf(o)} · 뒤풀이 {u.orderCount}명</div>
+                                                  {transferNamesOf(o).length > 0 && infoRow('예매자', `${o.audienceName || '(이름없음)'} (티켓 양도)`)}
                                                   {infoRow('초대자(원문)', rawInviter || '입력 안 함')}
                                                   {infoRow('현재 팀', card.name)}
                                                   {infoRow('연락처', o.phone || '-')}
