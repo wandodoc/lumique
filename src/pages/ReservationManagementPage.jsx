@@ -605,6 +605,10 @@ export default function ReservationManagementPage() {
     }).map((order, originalIndex) => ({ order, originalIndex, createdAt: Date.parse(order.createdAt) }))
       .sort((a, b) => {
         if (checkinMode) {
+          // 입장 완료 건은 아래로 내려 남은 사람만 위에 보이게 한다.
+          const aDone = a.order.attendanceStatus === ATTEND_DONE ? 1 : 0;
+          const bDone = b.order.attendanceStatus === ATTEND_DONE ? 1 : 0;
+          if (aDone !== bDone) return aDone - bDone;
           const byName = String(a.order.audienceName || '').localeCompare(
             String(b.order.audienceName || ''),
             'ko'
@@ -1317,11 +1321,16 @@ export default function ReservationManagementPage() {
     return `${y}.${Number(m)}.${Number(day)} (${dayOfWeek}) ${tStr}`.trim();
   };
 
+  // 화면에 먼저 반영해 둔(아직 저장 중인) 입장 변경. 다른 건의 저장 응답이 먼저 도착해도
+  // 방금 누른 건이 잠깐 되돌아가 보이지 않도록 서버 목록 위에 다시 덮어 보여 준다.
+  const pendingEntryRef = useRef(new Map());
   const updateOrder = async (id, patch) => {
-    if (dataLoadFailed) return;
+    if (dataLoadFailed) return false;
     const saved = await firebaseStorage.patchOrders(list => list.map((o) => (o.id === id ? { ...o, ...patch } : o)));
-    if (!Array.isArray(saved)) { setMappingErrorMsg(SERVER_SAVE_FAILED_MSG); return; }
-    setOrders(saved);
+    if (!Array.isArray(saved)) { setMappingErrorMsg(SERVER_SAVE_FAILED_MSG); return false; }
+    const pending = pendingEntryRef.current;
+    setOrders(saved.map(o => (o.id !== id && pending.has(o.id) ? { ...o, ...pending.get(o.id) } : o)));
+    return true;
   };
 
   // 티켓 양도 입력 (관리자 전용) — 예매자명은 그대로 두고 양도받은 사람 이름만 추가/수정/삭제한다.
@@ -1416,19 +1425,32 @@ export default function ReservationManagementPage() {
     updateOrder(order.id, { depositStatus: isDone ? DEPOSIT_WAIT : DEPOSIT_DONE });
   };
 
+  // 입장 인원을 지정한 값으로 저장한다. 문 앞에서 바로 반응하도록 화면에 먼저 반영하고,
+  // 서버 저장이 실패하면 원래 값으로 되돌린다.
+  const setEnteredCount = async (order, nextCount) => {
+    if (!isAdmin || dataLoadFailed) return;
+    const total = Math.max(0, Number(order.ticketCount) || 0);
+    const next = Math.max(0, Math.min(total, Math.floor(Number(nextCount) || 0)));
+    const patch = { enteredCount: next, attendanceStatus: total > 0 && next >= total ? ATTEND_DONE : ATTEND_WAIT };
+    const previous = { enteredCount: Number(order.enteredCount) || 0, attendanceStatus: order.attendanceStatus || ATTEND_WAIT };
+    pendingEntryRef.current.set(order.id, patch);
+    setOrders(prev => prev.map(o => (o.id === order.id ? { ...o, ...patch } : o)));
+    const ok = await updateOrder(order.id, patch);
+    const stillLatest = pendingEntryRef.current.get(order.id) === patch;
+    if (stillLatest) pendingEntryRef.current.delete(order.id);
+    if (!ok && stillLatest) setOrders(prev => prev.map(o => (o.id === order.id ? { ...o, ...previous } : o)));
+  };
+  // 한 번 누르면 예매한 인원 전원 입장. 이미 전원 입장한 건은 확인 후 취소한다.
   const toggleAttendance = (order) => {
     if (!isAdmin) return;
-    const totalTickets = Number(order.ticketCount) || 0;
-    const currentEntered = Number(order.enteredCount) || 0;
-    let newEntered = currentEntered + 1;
-    let newStatus = ATTEND_WAIT;
-    if (newEntered === totalTickets) {
-      newStatus = ATTEND_DONE;
-    } else if (newEntered > totalTickets || currentEntered === totalTickets) {
-      newEntered = 0;
-      newStatus = ATTEND_WAIT;
+    const total = Number(order.ticketCount) || 0;
+    const entered = Number(order.enteredCount) || 0;
+    if (total > 0 && entered >= total) {
+      if (!window.confirm(`${order.audienceName || '이름없음'}님의 입장 처리를 취소할까요?`)) return;
+      setEnteredCount(order, 0);
+      return;
     }
-    updateOrder(order.id, { enteredCount: newEntered, attendanceStatus: newStatus });
+    setEnteredCount(order, total);
   };
 
 
@@ -1740,7 +1762,7 @@ export default function ReservationManagementPage() {
                 </div>
                 <div style={{ fontSize: 12, color: checkinMode ? '#94a3b8' : '#64748b', marginTop: 2, fontWeight: 600 }}>
                   {checkinMode
-                    ? '활성화됨 — 입장 여부, 예매자명, 티켓 매수, 연락처 4개 핵심 컬럼만 노출됩니다.'
+                    ? '활성화됨 — 전체 명단이 한 화면에 나오고, 버튼 한 번으로 전원 입장 처리됩니다.'
                     : '활성화 시 당일 체크인에 필요한 핵심 4개 컬럼(입장 여부/이름/매수/전화번호)만 노출됩니다.'}
                 </div>
               </div>
@@ -1763,16 +1785,21 @@ export default function ReservationManagementPage() {
           </div>
 
           {/* 검색창 & 액션 버튼들 */}
-          <div className="reservation-toolbar" style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className={`reservation-toolbar${checkinMode ? ' checkin-sticky' : ''}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
               <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', fontSize: 15, color: '#94a3b8' }}>🔎</span>
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="예매자명 또는 연락처 검색 (하이픈 없이 입력 가능)"
+                placeholder={checkinMode ? '이름 또는 전화번호 뒷자리' : '예매자명 또는 연락처 검색 (하이픈 없이 입력 가능)'}
                 className="search-input"
-                style={{ width: '100%', paddingLeft: 38, height: 42, boxSizing: 'border-box', borderRadius: 12, fontSize: 14 }}
+                inputMode="search" enterKeyHint="search" autoComplete="off"
+                style={{ width: '100%', paddingLeft: 38, paddingRight: 44, height: checkinMode ? 48 : 42, boxSizing: 'border-box', borderRadius: 12, fontSize: checkinMode ? 16 : 14 }}
               />
+              {query && (
+                <button type="button" aria-label="검색어 지우기" onClick={() => setQuery('')}
+                  style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', width: 38, height: 38, border: 'none', borderRadius: 10, background: '#f1f5f9', color: '#475569', fontSize: 15, fontWeight: 800, cursor: 'pointer' }}>✕</button>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
               {isAdmin && !checkinMode && (
@@ -1814,6 +1841,68 @@ export default function ReservationManagementPage() {
             <div style={{ padding: '60px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: 15, fontWeight: 500 }}>표시할 예매 정보가 없습니다.</div>
           ) : (
             <>
+            {checkinMode && (() => {
+              const showOrders = concertId ? filterOrdersForShow(orders, concertId) : orders;
+              const ticketTotal = showOrders.reduce((sum, o) => sum + (Number(o.ticketCount) || 0), 0);
+              const enteredTotal = showOrders.reduce((sum, o) => sum + Math.min(Number(o.enteredCount) || 0, Number(o.ticketCount) || 0), 0);
+              const waitingOrders = showOrders.filter(o => o.attendanceStatus !== ATTEND_DONE).length;
+              const percent = ticketTotal > 0 ? Math.round((enteredTotal / ticketTotal) * 100) : 0;
+              return (
+                <>
+                  <div className="checkin-progress" aria-live="polite">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 16, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>입장 {enteredTotal} / {ticketTotal}명</strong>
+                      <span style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>남은 예매 {waitingOrders}건 · 아직 안 온 사람이 위에 보입니다</span>
+                    </div>
+                    <div style={{ height: 6, borderRadius: 4, background: '#e2e8f0', overflow: 'hidden', marginTop: 6 }}>
+                      <div style={{ width: `${percent}%`, height: '100%', background: '#10b981', transition: 'width .2s' }} />
+                    </div>
+                  </div>
+                  <div className="checkin-list">
+                    <div className="checkin-head" aria-hidden="true">
+                      <span>입장 여부</span><span>예매자명</span><span>티켓 매수</span><span>연락처</span>
+                    </div>
+                    {visibleOrders.map(o => {
+                      const total = Number(o.ticketCount) || 0;
+                      const entered = Math.min(Number(o.enteredCount) || 0, total);
+                      const done = total > 0 && entered >= total;
+                      const partial = entered > 0 && !done;
+                      const transfers = transferNamesOf(o);
+                      const stepButton = { width: 44, height: 48, borderRadius: 10, border: '1.5px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: 20, fontWeight: 800, cursor: 'pointer', flexShrink: 0 };
+                      return (
+                        <div key={`c-${o.id}`} className={`checkin-row${done ? ' done' : ''}`}>
+                          <div className="checkin-action">
+                            <button type="button" disabled={!isAdmin} onClick={() => toggleAttendance(o)}
+                              style={{
+                                flex: 1, minWidth: 0, height: 48, borderRadius: 10, fontSize: 15, fontWeight: 800, whiteSpace: 'nowrap', cursor: isAdmin ? 'pointer' : 'default',
+                                border: `1.5px solid ${done ? '#10b981' : partial ? '#f59e0b' : '#111827'}`,
+                                background: done ? '#10b981' : partial ? '#fef3c7' : '#111827',
+                                color: done ? '#fff' : partial ? '#92400e' : '#fff',
+                              }}>
+                              {done ? '✓ 입장 완료' : partial ? `나머지 ${total - entered}명 입장` : total > 1 ? `${total}명 전원 입장` : '입장'}
+                            </button>
+                            {total > 1 && isAdmin && (
+                              <span className="checkin-stepper" title="일부만 왔을 때 인원을 직접 조절합니다">
+                                <button type="button" aria-label="입장 인원 1명 줄이기" disabled={entered <= 0} onClick={() => setEnteredCount(o, entered - 1)} style={{ ...stepButton, opacity: entered <= 0 ? 0.35 : 1 }}>−</button>
+                                <span style={{ minWidth: 38, textAlign: 'center', fontSize: 15, fontWeight: 800, color: done ? '#047857' : partial ? '#92400e' : '#64748b', fontVariantNumeric: 'tabular-nums' }}>{entered}/{total}</span>
+                                <button type="button" aria-label="입장 인원 1명 늘리기" disabled={entered >= total} onClick={() => setEnteredCount(o, entered + 1)} style={{ ...stepButton, opacity: entered >= total ? 0.35 : 1 }}>+</button>
+                              </span>
+                            )}
+                          </div>
+                          <div className="checkin-name">
+                            {o.audienceName || '(이름없음)'}
+                            {transfers.length > 0 && <span style={{ color: '#2563eb', fontWeight: 700 }}> → {transfers.join(', ')}</span>}
+                          </div>
+                          <div className="checkin-count">{total}매</div>
+                          <div className="checkin-phone">{o.phone || '-'}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
+            {!checkinMode && (<>
             <div className="reservation-pagination" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '10px 0', flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: '#64748b' }}>
                 신청 최신순 · {visibleOrders.length === 0 ? 0 : reservationPage * 10 + 1}~{Math.min((reservationPage + 1) * 10, visibleOrders.length)} / {visibleOrders.length}건
@@ -1911,8 +2000,9 @@ export default function ReservationManagementPage() {
                   </div>
                 );
               })}
-              <div style={{ fontSize: 11, color: '#94a3b8', textAlign: 'center' }}>세부 수정(뒤풀이 인원·입장·회비 충당·삭제)은 PC 화면에서 할 수 있어요.</div>
+              <div style={{ fontSize: 11, color: '#94a3b8', textAlign: 'center' }}>세부 수정(뒤풀이 인원·회비 충당·삭제)은 PC 화면에서, 입장 체크는 위의 입장 관리 모드에서 할 수 있어요.</div>
             </div>
+            </>)}
             </>
           )}
           </>)}
