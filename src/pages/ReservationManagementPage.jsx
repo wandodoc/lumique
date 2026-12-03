@@ -1897,7 +1897,7 @@ export default function ReservationManagementPage() {
                       const done = total > 0 && entered >= total;
                       const partial = entered > 0 && !done;
                       const transfers = transferNamesOf(o);
-                      const stepButton = { borderRadius: 10, border: '1.5px solid #cbd5e1', background: '#fff', color: '#334155', fontWeight: 800, cursor: 'pointer', flexShrink: 0 };
+                      const stepButton = { borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#475569', fontWeight: 800, cursor: 'pointer', flexShrink: 0 };
                       return (
                         <div key={`c-${o.id}`} className={`checkin-row${done ? ' done' : ''}${total > 1 ? ' multi' : ''}`}>
                           <div className="checkin-action">
@@ -1908,21 +1908,23 @@ export default function ReservationManagementPage() {
                                 background: done ? '#10b981' : partial ? '#fef3c7' : '#111827',
                                 color: done ? '#fff' : partial ? '#92400e' : '#fff',
                               }}>
-                              {done ? '✓ 완료' : partial ? '나머지 입장' : total > 1 ? '전원 입장' : '입장'}
+                              {done ? '✓ 완료' : '입장'}
                             </button>
-                            {total > 1 && isAdmin && (
-                              <span className="checkin-stepper" title="일부만 왔을 때 인원을 직접 조절합니다">
-                                <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 줄이기" disabled={entered <= 0} onClick={() => setEnteredCount(o, entered - 1)} style={{ ...stepButton, opacity: entered <= 0 ? 0.35 : 1 }}>−</button>
-                                <span style={{ minWidth: 38, textAlign: 'center', fontSize: 15, fontWeight: 800, color: done ? '#047857' : partial ? '#92400e' : '#64748b', fontVariantNumeric: 'tabular-nums' }}>{entered}/{total}</span>
-                                <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 늘리기" disabled={entered >= total} onClick={() => setEnteredCount(o, entered + 1)} style={{ ...stepButton, opacity: entered >= total ? 0.35 : 1 }}>+</button>
-                              </span>
-                            )}
                           </div>
                           <div className="checkin-name">
                             {o.audienceName || '(이름없음)'}
                             {transfers.length > 0 && <span style={{ color: '#2563eb', fontWeight: 700 }}> → {transfers.join(', ')}</span>}
                           </div>
-                          <div className="checkin-count">{total}매</div>
+                          {/* 여러 매 예매는 매수 자리에 인원 조절(− 1/3 +)을 둔다. 입장 버튼은 모든 카드에서 같은 자리·같은 크기. */}
+                          <div className="checkin-count">
+                            {total > 1 && isAdmin ? (
+                              <span className="checkin-stepper" title="일부만 왔을 때 인원을 직접 조절합니다">
+                                <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 줄이기" disabled={entered <= 0} onClick={() => setEnteredCount(o, entered - 1)} style={{ ...stepButton, opacity: entered <= 0 ? 0.35 : 1 }}>−</button>
+                                <span className="checkin-step-count" style={{ color: done ? '#047857' : partial ? '#b45309' : '#64748b' }}>{entered}/{total}</span>
+                                <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 늘리기" disabled={entered >= total} onClick={() => setEnteredCount(o, entered + 1)} style={{ ...stepButton, opacity: entered >= total ? 0.35 : 1 }}>+</button>
+                              </span>
+                            ) : `${total}매`}
+                          </div>
                           <div className="checkin-phone">{o.phone ? <a href={`tel:${stripHyphens(o.phone)}`}>{o.phone}</a> : '-'}</div>
                         </div>
                       );

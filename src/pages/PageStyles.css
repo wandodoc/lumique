@@ -1224,8 +1224,9 @@
 .checkin-phone { grid-area: phone; font-size: 12px; font-weight: 600; color: #64748b; font-variant-numeric: tabular-nums; }
 .checkin-action { grid-area: action; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .checkin-stepper { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.checkin-main-btn { flex: 0 0 auto !important; width: 88px; height: 38px; font-size: 13px; padding: 0; }
-.checkin-step-btn { width: 30px; height: 38px; font-size: 17px; padding: 0; }
+.checkin-step-count { min-width: 30px; text-align: center; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.checkin-main-btn { flex: 0 0 auto !important; width: 84px; height: 38px; font-size: 13px; padding: 0; }
+.checkin-step-btn { width: 26px; height: 30px; font-size: 15px; line-height: 1; padding: 0; }
 @media (max-width: 700px) {
   /* 폰: 한 줄에 한 건. 이름·연락처는 왼쪽, 입장 버튼은 오른쪽에 붙여 한 화면에 많이 보이게 한다 */
   .checkin-grid { grid-template-columns: 1fr; gap: 6px; }
@@ -1234,16 +1235,8 @@
   .checkin-count { font-size: 13px; color: #334155; }
   .checkin-phone { font-size: 13px; }
   .checkin-main-btn { width: 92px; height: 46px; font-size: 15px; }
-  /* 여러 매 예매만 버튼과 인원 조절을 아랫줄에 넓게 둔다 */
-  .checkin-row.multi {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "name count" "phone phone" "action action";
-    padding: 10px 12px;
-  }
-  .checkin-row.multi .checkin-action { margin-top: 6px; gap: 8px; }
-  .checkin-row.multi .checkin-stepper { gap: 4px; }
-  .checkin-row.multi .checkin-main-btn { flex: 1 1 auto !important; width: auto; }
-  .checkin-row.multi .checkin-step-btn { width: 44px; height: 46px; font-size: 20px; }
+  .checkin-step-btn { width: 34px; height: 40px; font-size: 18px; }
+  .checkin-step-count { min-width: 34px; font-size: 14px; }
   .checkin-jump { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
   .checkin-jump button { flex: 0 0 auto; height: 38px; }
   .checkin-progress { padding: 8px 12px; }
