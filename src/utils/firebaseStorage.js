@@ -382,7 +382,8 @@ export const firebaseStorage = {
   },
 
   // ── 지출 증빙(영수증) 이미지 ──────────────────────────────────────────────
-  // 메인 문서(1MiB 제한)에 넣지 않고 지출 1건당 별도 문서(receipt_<지출id>)에 저장한다.
+  // 메인 문서(1MiB 제한)에 넣지 않고 증빙 1건당 별도 문서(receipt_<키>)에 저장한다. 키는 보통 지출 id이며,
+  // 사진 한 장에 여러 지출이 담긴 경우 여러 지출이 receiptRef로 같은 문서를 함께 가리킨다.
   // 장수 제한 없이 첨부할 수 있고, 메인 문서에는 "첨부됨" 표시(receipt: true)만 둔다.
   saveReceipt: async (receiptId, payload) => {
     try {

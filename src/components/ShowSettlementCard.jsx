@@ -64,6 +64,15 @@ const receiptImagesOf = (data) => {
   return data?.image ? [{ image: data.image, name: String(data.name || '') }] : [];
 };
 
+// 증빙 문서 키: 증빙 1건을 여러 지출이 함께 쓸 수 있다. 다른 지출의 증빙을 같이 쓰는 지출은
+// receiptRef에 그 증빙 문서 키를 갖고, 없으면 자기 id가 곧 키다(기존 데이터와 호환).
+const receiptKeyOf = (e) => String(e?.receiptRef || e?.id || '');
+const withReceipt = (e, key, count) => {
+  const { receiptRef: _drop, ...rest } = e;
+  if (count <= 0) return { ...rest, receipt: false, receiptCount: 0 };
+  return { ...rest, receipt: true, receiptCount: count, ...(key !== e.id ? { receiptRef: key } : {}) };
+};
+
 // 지출 항목/메모: 새 데이터는 category·memo 필드를 쓰고, 항목 개념이 없던 기존 데이터는
 // label의 '_' 앞부분을 항목으로("연습실 대여_합주(1)_260904" → "연습실 대여"), 나머지를 메모로 본다.
 const categoryOf = (e) => (String(e?.category ?? '').trim() || String(e?.label || '').split('_')[0].trim() || '기타');
@@ -113,8 +122,8 @@ export default function ShowSettlementCard({
   const [donDate, setDonDate] = useState(today);
   const [editingDonation, setEditingDonation] = useState(null); // { id, donorName, amount, date }
   const receiptInputRef = useRef(null);
-  const [receiptTargetId, setReceiptTargetId] = useState(null); // 증빙을 첨부할 지출 id
-  const [receiptView, setReceiptView] = useState(null); // { id, label, loading, images, activeIndex }
+  const [receiptTarget, setReceiptTarget] = useState(null); // 증빙을 첨부할 대상 { expenseId, key }
+  const [receiptView, setReceiptView] = useState(null); // { id(지출), key(증빙 문서), label, loading, images, activeIndex }
 
   const settlement = useMemo(() => {
     const raw = show?.settlement && typeof show.settlement === 'object' ? show.settlement : {};
@@ -295,27 +304,36 @@ export default function ShowSettlementCard({
     });
     if (ok) setEditingExpense(null);
   };
-  const removeExpense = (e, groupName) => {
-    if (!window.confirm(`'${groupName}'${e.date ? ` ${e.date}` : ''} ${won(e.amount)} 지출 기록을 삭제할까요?${e.receipt ? '\n첨부된 증빙도 함께 삭제됩니다.' : ''}`)) return;
-    if (e.receipt) firebaseStorage.deleteReceipt(e.id).catch(() => {});
-    save({ expenses: settlement.expenses.filter(x => x.id !== e.id) });
+  const removeExpense = async (e, groupName) => {
+    // 다른 지출이 같은 증빙을 함께 쓰고 있으면 증빙 문서는 남겨 둔다.
+    const sharedByOthers = e.receipt && settlement.expenses.some(x => x.id !== e.id && x.receipt && receiptKeyOf(x) === receiptKeyOf(e));
+    if (!window.confirm(`'${groupName}'${e.date ? ` ${e.date}` : ''} ${won(e.amount)} 지출 기록을 삭제할까요?${e.receipt ? (sharedByOthers ? '\n증빙은 함께 쓰는 다른 지출에 그대로 남습니다.' : '\n첨부된 증빙도 함께 삭제됩니다.') : ''}`)) return;
+    const ok = await save({ expenses: settlement.expenses.filter(x => x.id !== e.id) });
+    if (ok && e.receipt && !sharedByOthers) firebaseStorage.deleteReceipt(receiptKeyOf(e)).catch(() => {});
   };
 
   // ── 증빙(영수증) 첨부/보기/삭제 ──
   const attachReceipt = (e) => {
-    setReceiptTargetId(e.id);
+    // 이 지출의 id로 된 증빙 문서를 다른 지출이 아직 쓰고 있으면(원래 주인만 연결을 푼 경우) 새 키로 따로 저장한다.
+    const idInUse = settlement.expenses.some(x => x.id !== e.id && x.receipt && receiptKeyOf(x) === e.id);
+    setReceiptTarget({ expenseId: e.id, key: idInUse ? `rc-${newId()}` : e.id });
     receiptInputRef.current?.click();
   };
   const onReceiptFile = async (event) => {
     const files = Array.from(event.target.files || []);
     event.target.value = '';
-    const targetId = receiptTargetId;
-    setReceiptTargetId(null);
-    if (files.length === 0 || !targetId) return;
+    const target = receiptTarget;
+    setReceiptTarget(null);
+    if (files.length === 0 || !target?.key) return;
+    const targetId = target.key;
     let nextReceiptCount = 0;
     setSaving(true);
     try {
       const existing = await firebaseStorage.loadReceipt(targetId);
+      if (existing === undefined) {
+        window.alert('기존 증빙을 불러오지 못해 추가하지 않았습니다. 네트워크를 확인하고 다시 시도해 주세요.');
+        return;
+      }
       const currentImages = receiptImagesOf(existing);
       const available = MAX_RECEIPT_IMAGES - currentImages.length;
       if (available <= 0) {
@@ -343,25 +361,47 @@ export default function ShowSettlementCard({
     } finally {
       setSaving(false);
     }
-    await save({ expenses: settlement.expenses.map(x => (x.id === targetId ? { ...x, receipt: nextReceiptCount > 0, receiptCount: nextReceiptCount } : x)) });
+    // 같은 증빙을 쓰는 모든 지출의 표시를 함께 갱신한다.
+    await save({ expenses: settlement.expenses.map(x => ((x.id === target.expenseId || (x.receipt && receiptKeyOf(x) === targetId)) ? withReceipt(x, targetId, nextReceiptCount) : x)) });
+    if (nextReceiptCount > 0) {
+      const data = await firebaseStorage.loadReceipt(targetId);
+      const images = receiptImagesOf(data);
+      if (images.length > 0) setReceiptView(prev => (prev && prev.key === targetId ? { ...prev, loading: false, images } : prev));
+    }
   };
   const openReceipt = async (e, label) => {
-    setReceiptView({ id: e.id, label, loading: true, images: [], activeIndex: 0 });
-    const data = await firebaseStorage.loadReceipt(e.id);
+    const key = receiptKeyOf(e);
+    setReceiptView({ id: e.id, key, label, loading: true, images: [], activeIndex: 0 });
+    const data = await firebaseStorage.loadReceipt(key);
     const images = receiptImagesOf(data);
     setReceiptView(prev => (prev && prev.id === e.id ? { ...prev, loading: false, images, activeIndex: 0 } : prev));
   };
+  // 증빙 1건에 다른 지출을 함께 묶거나 뺀다 (사진 한 장에 여러 지출이 찍힌 경우).
+  const toggleReceiptLink = (expense) => {
+    if (!receiptView?.key || expense.id === receiptView.id) return;
+    const key = receiptView.key;
+    const linked = expense.receipt && receiptKeyOf(expense) === key;
+    if (!linked && expense.receipt) return; // 다른 증빙이 이미 있는 지출은 건드리지 않는다
+    save({ expenses: settlement.expenses.map(x => (x.id === expense.id ? withReceipt(x, key, linked ? 0 : receiptView.images.length) : x)) });
+  };
   const removeReceiptImage = async (index) => {
-    if (!receiptView?.id) return;
-    if (!window.confirm('이 증빙 사진을 삭제할까요?')) return;
+    if (!receiptView?.key) return;
+    const key = receiptView.key;
+    const sharedCount = settlement.expenses.filter(x => x.receipt && receiptKeyOf(x) === key).length;
     const images = receiptView.images.filter((_, itemIndex) => itemIndex !== index);
+    if (!window.confirm(images.length === 0 && sharedCount > 1 ? `마지막 사진입니다. 삭제하면 이 증빙을 함께 쓰는 지출 ${sharedCount}건 모두 증빙이 없어집니다. 삭제할까요?` : '이 증빙 사진을 삭제할까요?')) return;
     setSaving(true);
     try {
-      const ok = images.length > 0
-        ? await firebaseStorage.saveReceipt(receiptView.id, { images, showId: show?.id || null })
-        : await firebaseStorage.deleteReceipt(receiptView.id);
-      if (!ok) { window.alert('증빙 삭제에 실패했습니다. 네트워크를 확인하고 다시 시도해 주세요.'); return; }
-      await save({ expenses: settlement.expenses.map(x => (x.id === receiptView.id ? { ...x, receipt: images.length > 0, receiptCount: images.length } : x)) });
+      const failed = () => window.alert('증빙 삭제에 실패했습니다. 네트워크를 확인하고 다시 시도해 주세요.');
+      const patchFlags = () => onPatchShow({ settlement: { ...settlement, expenses: settlement.expenses.map(x => ((x.receipt && receiptKeyOf(x) === key) ? withReceipt(x, key, images.length) : x)) } });
+      if (images.length > 0) {
+        if (!(await firebaseStorage.saveReceipt(key, { images, showId: show?.id || null }))) { failed(); return; }
+        await patchFlags(); // 장수 표시만 바뀌므로 실패해도 증빙 자체는 온전하다
+      } else {
+        // 마지막 사진: 지출의 증빙 표시를 먼저 지우고, 성공했을 때만 문서를 지운다(없는 문서를 가리키는 지출이 남지 않도록).
+        if (!(await patchFlags())) { failed(); return; }
+        await firebaseStorage.deleteReceipt(key);
+      }
       if (images.length === 0) setReceiptView(null);
       else setReceiptView(prev => (prev ? { ...prev, images, activeIndex: Math.min(prev.activeIndex, images.length - 1) } : prev));
     } finally { setSaving(false); }
@@ -710,11 +750,48 @@ export default function ShowSettlementCard({
                   <span>{receiptView.activeIndex + 1} / {receiptView.images.length} · {receiptView.images[receiptView.activeIndex]?.name || '이름 없는 사진'}</span>
                   {isAdmin && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <button type="button" disabled={saving} onClick={() => { setReceiptTargetId(receiptView.id); receiptInputRef.current?.click(); }} style={{ ...miniButton, padding: '5px 9px' }}>+ 증빙 추가</button>
+                      <button type="button" disabled={saving} onClick={() => { setReceiptTarget({ expenseId: receiptView.id, key: receiptView.key }); receiptInputRef.current?.click(); }} style={{ ...miniButton, padding: '5px 9px' }}>+ 증빙 추가</button>
                       <button type="button" aria-label="이 사진 삭제" title="이 사진 삭제" disabled={saving} onClick={() => removeReceiptImage(receiptView.activeIndex)} style={{ ...dangerMini, width: 30, height: 30, padding: 0, fontSize: 14 }}>🗑</button>
                     </span>
                   )}
                 </div>
+                {(() => {
+                  const key = receiptView.key;
+                  const isLinked = (x) => x.receipt && receiptKeyOf(x) === key;
+                  const rows = [...settlement.expenses].sort((a, b) => (Number(isLinked(b)) - Number(isLinked(a))) || String(a.date || '').localeCompare(String(b.date || '')));
+                  const linkedRows = rows.filter(isLinked);
+                  const visible = isAdmin ? rows : linkedRows;
+                  if (visible.length <= 1) return null;
+                  const linkedTotal = linkedRows.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+                  return (
+                    <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 10, display: 'grid', gap: 4 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 12, color: '#334155' }}>이 증빙에 포함된 지출</strong>
+                        <span style={{ fontSize: 11, color: '#64748b', fontVariantNumeric: 'tabular-nums' }}>{linkedRows.length}건 · {won(linkedTotal)}</span>
+                      </div>
+                      {isAdmin && <div style={{ fontSize: 11, color: '#94a3b8' }}>사진 한 장에 여러 지출이 들어 있으면 해당 지출을 모두 체크하세요.</div>}
+                      <div style={{ maxHeight: 190, overflowY: 'auto', display: 'grid' }}>
+                        {visible.map(x => {
+                          const linked = isLinked(x);
+                          const isCurrent = x.id === receiptView.id;
+                          const hasOther = x.receipt && !linked;
+                          const memo = memoOf(x);
+                          return (
+                            <label key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 2px', borderTop: '1px dashed #f1f5f9', fontSize: 12, color: hasOther ? '#94a3b8' : '#1e293b', cursor: isAdmin && !isCurrent && !hasOther ? 'pointer' : 'default' }}>
+                              {isAdmin && <input type="checkbox" checked={linked} disabled={saving || isCurrent || hasOther} onChange={() => toggleReceiptLink(x)} />}
+                              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                <b>{categoryOf(x)}</b>{x.date ? ` · ${x.date}` : ''}{memo ? ` · ${memo}` : ''}
+                                {isCurrent && <span style={{ color: '#2563eb', fontWeight: 700 }}> · 지금 보는 지출</span>}
+                                {hasOther && <span> · 다른 증빙 있음</span>}
+                              </span>
+                              <span style={{ fontWeight: 800, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{won(x.amount)}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </>
             ) : (
               <div style={{ padding: 30, textAlign: 'center', color: '#b91c1c', fontSize: 13 }}>증빙을 불러오지 못했습니다. 네트워크를 확인하고 다시 열어 주세요.</div>
