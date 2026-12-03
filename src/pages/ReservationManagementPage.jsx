@@ -45,6 +45,15 @@ const attendeeLabelOf = (o) => {
   return names.length >= Math.max(1, Number(o?.ticketCount) || 1) ? names.join(', ') : [...names, buyer].join(', ');
 };
 // 뒤풀이 좌석 한 칸씩의 이름: 양도받은 사람을 먼저 앉히고, 남는 자리는 예매자 이름으로 채운다.
+// 입장 명단 묶음용: 이름 첫 글자의 초성(쌍자음은 기본 자음으로), 영문은 A–Z, 그 밖은 기타.
+const CHOSEONG = ['ㄱ', 'ㄱ', 'ㄴ', 'ㄷ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅂ', 'ㅅ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const initialOf = (name) => {
+  const ch = String(name || '').trim().charAt(0);
+  const code = ch.charCodeAt(0);
+  if (code >= 0xAC00 && code <= 0xD7A3) return CHOSEONG[Math.floor((code - 0xAC00) / 588)];
+  if (/[a-z]/i.test(ch)) return 'A–Z';
+  return '기타';
+};
 const seatNamesOf = (o, count) => {
   const buyer = o?.audienceName || '(이름없음)';
   const names = transferNamesOf(o).slice(0, count);
@@ -1881,7 +1890,8 @@ export default function ReservationManagementPage() {
                     </div>
                   </div>
                   <div className="checkin-list">
-                    {visibleOrders.map(o => {
+                    {(() => {
+                    const renderCard = (o) => {
                       const total = Number(o.ticketCount) || 0;
                       const entered = Math.min(Number(o.enteredCount) || 0, total);
                       const done = total > 0 && entered >= total;
@@ -1898,7 +1908,7 @@ export default function ReservationManagementPage() {
                                 background: done ? '#10b981' : partial ? '#fef3c7' : '#111827',
                                 color: done ? '#fff' : partial ? '#92400e' : '#fff',
                               }}>
-                              {done ? '✓ 입장 완료' : partial ? `나머지 ${total - entered}명 입장` : total > 1 ? `${total}명 전원 입장` : '입장'}
+                              {done ? '✓ 완료' : partial ? '나머지 입장' : total > 1 ? '전원 입장' : '입장'}
                             </button>
                             {total > 1 && isAdmin && (
                               <span className="checkin-stepper" title="일부만 왔을 때 인원을 직접 조절합니다">
@@ -1916,7 +1926,40 @@ export default function ReservationManagementPage() {
                           <div className="checkin-phone">{o.phone || '-'}</div>
                         </div>
                       );
-                    })}
+                    };
+                    // 아직 안 온 사람은 성의 초성별로 묶고, 입장 완료는 맨 아래 한 묶음으로 모은다.
+                    const waiting = visibleOrders.filter(o => o.attendanceStatus !== ATTEND_DONE);
+                    const finished = visibleOrders.filter(o => o.attendanceStatus === ATTEND_DONE);
+                    const groups = [];
+                    waiting.forEach(o => {
+                      const key = initialOf(o.audienceName);
+                      let group = groups.find(g => g.key === key);
+                      if (!group) { group = { key, items: [] }; groups.push(group); }
+                      group.items.push(o);
+                    });
+                    const jumpTo = (key) => document.getElementById(`checkin-group-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    return (
+                      <>
+                        {groups.length > 1 && (
+                          <div className="checkin-jump" aria-label="초성으로 바로 가기">
+                            {groups.map(g => <button key={g.key} type="button" onClick={() => jumpTo(g.key)}>{g.key}<small>{g.items.length}</small></button>)}
+                          </div>
+                        )}
+                        {groups.map(g => (
+                          <section key={g.key} id={`checkin-group-${g.key}`} className="checkin-group">
+                            <h4><b>{g.key}</b><span>{g.items.length}건</span></h4>
+                            <div className="checkin-grid">{g.items.map(renderCard)}</div>
+                          </section>
+                        ))}
+                        {finished.length > 0 && (
+                          <section className="checkin-group">
+                            <h4><b>입장 완료</b><span>{finished.length}건</span></h4>
+                            <div className="checkin-grid">{finished.map(renderCard)}</div>
+                          </section>
+                        )}
+                      </>
+                    );
+                    })()}
                   </div>
                 </>
               );
