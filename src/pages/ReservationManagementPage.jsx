@@ -493,6 +493,20 @@ export default function ReservationManagementPage() {
 
   // 당일 현장 입장 관리 모드
   const [checkinMode, setCheckinMode] = useState(false);
+  // 입장 관리 모드에서 "예매 내역" 섹션만 화면 전체로 키워 보기 (새 창이 아니라 같은 페이지 안에서 확대)
+  const [checkinFull, setCheckinFull] = useState(false);
+  const checkinFullActive = checkinMode && checkinFull;
+  useEffect(() => {
+    if (!checkinFullActive) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden'; // 뒤에 깔린 페이지가 같이 스크롤되지 않게 한다
+    const onKey = (event) => { if (event.key === 'Escape') setCheckinFull(false); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [checkinFullActive]);
 
   // 컬럼 커스텀 상태
   const [colOrder, setColOrder] = useState(DEFAULT_COLUMN_ORDER);
@@ -1730,7 +1744,7 @@ export default function ReservationManagementPage() {
         )}
 
         {/* 1-2. 예매자 관리 내역 (테이블) 카드 */}
-        <div className="card card-pad reservation-list-card" style={{ display: 'grid', gap: 14, borderRadius: 20, border: '1px solid #e2e8f0' }}>
+        <div className={`card card-pad reservation-list-card${checkinFullActive ? ' checkin-fullscreen' : ''}`} style={{ display: 'grid', gap: 14, borderRadius: 20, border: '1px solid #e2e8f0' }}>
 
           <div className="reservation-list-heading" role="button" tabIndex={0} onClick={() => toggleFold('orders')} title={foldedSections.orders ? '펼치기' : '접기'} style={{ cursor: 'pointer' }}>
             <div>
@@ -1767,8 +1781,16 @@ export default function ReservationManagementPage() {
                 </div>
               </div>
             </div>
+            {checkinMode && (
+              <button type="button" aria-pressed={checkinFullActive} onClick={() => setCheckinFull(v => !v)}
+                title={checkinFullActive ? '원래 화면으로 돌아가기 (Esc)' : '예매 내역만 화면 전체로 보기'}
+                style={{ marginLeft: 'auto', height: 36, padding: '0 12px', borderRadius: 10, border: '1.5px solid #4b5563', background: checkinFullActive ? '#f8fafc' : 'transparent', color: checkinFullActive ? '#111827' : '#f8fafc', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                {checkinFullActive ? '✕ 전체 화면 닫기' : '⛶ 전체 화면'}
+              </button>
+            )}
             <button
               type="button"
+              aria-label="입장 관리 모드 켜기/끄기"
               onClick={() => setCheckinMode(v => !v)}
               style={{
                 position: 'relative', width: 52, height: 28, borderRadius: 14, border: 'none',

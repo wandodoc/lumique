@@ -1220,3 +1220,16 @@
   .checkin-main-btn { height: 48px; font-size: 15px; }
   .checkin-step-btn { width: 44px; height: 48px; font-size: 20px; }
 }
+
+/* 입장 관리 모드 전체 화면: 예매 내역 카드만 화면 전체를 덮고, 카드 안에서 스크롤한다 */
+.reservation-list-card.checkin-fullscreen {
+  position: fixed !important; inset: 0; z-index: 60;
+  margin: 0 !important; border: none !important; border-radius: 0 !important; box-shadow: none !important;
+  overflow-y: auto; overscroll-behavior: contain; align-content: start;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.checkin-fullscreen .reservation-list-heading { display: none; }
+.checkin-fullscreen .checkin-sticky { top: 0; }
+@media (min-width: 1100px) {
+  .checkin-fullscreen .checkin-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
