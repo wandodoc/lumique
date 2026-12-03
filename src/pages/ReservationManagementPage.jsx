@@ -1859,22 +1859,19 @@ export default function ReservationManagementPage() {
                     </div>
                   </div>
                   <div className="checkin-list">
-                    <div className="checkin-head" aria-hidden="true">
-                      <span>입장 여부</span><span>예매자명</span><span>티켓 매수</span><span>연락처</span>
-                    </div>
                     {visibleOrders.map(o => {
                       const total = Number(o.ticketCount) || 0;
                       const entered = Math.min(Number(o.enteredCount) || 0, total);
                       const done = total > 0 && entered >= total;
                       const partial = entered > 0 && !done;
                       const transfers = transferNamesOf(o);
-                      const stepButton = { width: 44, height: 48, borderRadius: 10, border: '1.5px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: 20, fontWeight: 800, cursor: 'pointer', flexShrink: 0 };
+                      const stepButton = { borderRadius: 10, border: '1.5px solid #cbd5e1', background: '#fff', color: '#334155', fontWeight: 800, cursor: 'pointer', flexShrink: 0 };
                       return (
                         <div key={`c-${o.id}`} className={`checkin-row${done ? ' done' : ''}`}>
                           <div className="checkin-action">
-                            <button type="button" disabled={!isAdmin} onClick={() => toggleAttendance(o)}
+                            <button type="button" className="checkin-main-btn" disabled={!isAdmin} onClick={() => toggleAttendance(o)}
                               style={{
-                                flex: 1, minWidth: 0, height: 48, borderRadius: 10, fontSize: 15, fontWeight: 800, whiteSpace: 'nowrap', cursor: isAdmin ? 'pointer' : 'default',
+                                flex: 1, minWidth: 0, borderRadius: 10, fontWeight: 800, whiteSpace: 'nowrap', cursor: isAdmin ? 'pointer' : 'default',
                                 border: `1.5px solid ${done ? '#10b981' : partial ? '#f59e0b' : '#111827'}`,
                                 background: done ? '#10b981' : partial ? '#fef3c7' : '#111827',
                                 color: done ? '#fff' : partial ? '#92400e' : '#fff',
@@ -1883,9 +1880,9 @@ export default function ReservationManagementPage() {
                             </button>
                             {total > 1 && isAdmin && (
                               <span className="checkin-stepper" title="일부만 왔을 때 인원을 직접 조절합니다">
-                                <button type="button" aria-label="입장 인원 1명 줄이기" disabled={entered <= 0} onClick={() => setEnteredCount(o, entered - 1)} style={{ ...stepButton, opacity: entered <= 0 ? 0.35 : 1 }}>−</button>
+                                <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 줄이기" disabled={entered <= 0} onClick={() => setEnteredCount(o, entered - 1)} style={{ ...stepButton, opacity: entered <= 0 ? 0.35 : 1 }}>−</button>
                                 <span style={{ minWidth: 38, textAlign: 'center', fontSize: 15, fontWeight: 800, color: done ? '#047857' : partial ? '#92400e' : '#64748b', fontVariantNumeric: 'tabular-nums' }}>{entered}/{total}</span>
-                                <button type="button" aria-label="입장 인원 1명 늘리기" disabled={entered >= total} onClick={() => setEnteredCount(o, entered + 1)} style={{ ...stepButton, opacity: entered >= total ? 0.35 : 1 }}>+</button>
+                                <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 늘리기" disabled={entered >= total} onClick={() => setEnteredCount(o, entered + 1)} style={{ ...stepButton, opacity: entered >= total ? 0.35 : 1 }}>+</button>
                               </span>
                             )}
                           </div>
