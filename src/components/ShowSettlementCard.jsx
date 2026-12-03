@@ -122,7 +122,8 @@ export default function ShowSettlementCard({
   const [donDate, setDonDate] = useState(today);
   const [editingDonation, setEditingDonation] = useState(null); // { id, donorName, amount, date }
   const receiptInputRef = useRef(null);
-  const [receiptTarget, setReceiptTarget] = useState(null); // 증빙을 첨부할 대상 { expenseId, key }
+  const [receiptTarget, setReceiptTarget] = useState(null); // 증빙을 첨부할 대상 { expenseId, key, extraIds }
+  const [attachDraft, setAttachDraft] = useState(null); // 첨부 전 "함께 묶을 지출" 선택 창 { expenseId, key, label, extraIds }
   const [receiptView, setReceiptView] = useState(null); // { id(지출), key(증빙 문서), label, loading, images, activeIndex }
 
   const settlement = useMemo(() => {
@@ -313,10 +314,22 @@ export default function ShowSettlementCard({
   };
 
   // ── 증빙(영수증) 첨부/보기/삭제 ──
-  const attachReceipt = (e) => {
+  const attachReceipt = (e, label) => {
     // 이 지출의 id로 된 증빙 문서를 다른 지출이 아직 쓰고 있으면(원래 주인만 연결을 푼 경우) 새 키로 따로 저장한다.
     const idInUse = settlement.expenses.some(x => x.id !== e.id && x.receipt && receiptKeyOf(x) === e.id);
-    setReceiptTarget({ expenseId: e.id, key: idInUse ? `rc-${newId()}` : e.id });
+    const key = idInUse ? `rc-${newId()}` : e.id;
+    // 증빙이 없는 다른 지출이 있으면, 사진을 고르기 전에 같은 사진에 담긴 지출을 함께 고를 수 있게 한다.
+    if (settlement.expenses.some(x => x.id !== e.id && !x.receipt)) {
+      setAttachDraft({ expenseId: e.id, key, label, extraIds: [] });
+      return;
+    }
+    setReceiptTarget({ expenseId: e.id, key, extraIds: [] });
+    receiptInputRef.current?.click();
+  };
+  const toggleAttachExtra = (id) => setAttachDraft(prev => (prev ? { ...prev, extraIds: prev.extraIds.includes(id) ? prev.extraIds.filter(x => x !== id) : [...prev.extraIds, id] } : prev));
+  const pickAttachFiles = () => {
+    if (!attachDraft) return;
+    setReceiptTarget({ expenseId: attachDraft.expenseId, key: attachDraft.key, extraIds: attachDraft.extraIds });
     receiptInputRef.current?.click();
   };
   const onReceiptFile = async (event) => {
@@ -362,7 +375,10 @@ export default function ShowSettlementCard({
       setSaving(false);
     }
     // 같은 증빙을 쓰는 모든 지출의 표시를 함께 갱신한다.
-    await save({ expenses: settlement.expenses.map(x => ((x.id === target.expenseId || (x.receipt && receiptKeyOf(x) === targetId)) ? withReceipt(x, targetId, nextReceiptCount) : x)) });
+    // 첨부하면서 함께 고른 지출도 같은 증빙으로 묶는다 (그 사이 다른 증빙이 생긴 지출은 제외).
+    const extraIds = new Set(Array.isArray(target.extraIds) ? target.extraIds : []);
+    const ok = await save({ expenses: settlement.expenses.map(x => ((x.id === target.expenseId || (extraIds.has(x.id) && !x.receipt) || (x.receipt && receiptKeyOf(x) === targetId)) ? withReceipt(x, targetId, nextReceiptCount) : x)) });
+    if (ok) setAttachDraft(null);
     if (nextReceiptCount > 0) {
       const data = await firebaseStorage.loadReceipt(targetId);
       const images = receiptImagesOf(data);
@@ -437,7 +453,7 @@ export default function ShowSettlementCard({
         {e.receipt ? (
           <button type="button" aria-label="증빙 보기" title="첨부된 증빙 보기" disabled={saving} onClick={() => openReceipt(e, groupName)} style={{ ...miniButton, color: '#1d4ed8', border: '1px solid #bfdbfe', background: '#eff6ff' }}>증빙 있음</button>
         ) : (isAdmin && (
-          <button type="button" aria-label="증빙 첨부" title="영수증 사진 첨부" disabled={saving} onClick={() => attachReceipt(e)} style={{ ...miniButton, color: '#64748b', border: '1px solid #cbd5e1', background: '#f8fafc' }}>증빙 첨부</button>
+          <button type="button" aria-label="증빙 첨부" title="영수증 사진 첨부" disabled={saving} onClick={() => attachReceipt(e, groupName)} style={{ ...miniButton, color: '#64748b', border: '1px solid #cbd5e1', background: '#f8fafc' }}>증빙 첨부</button>
         ))}
       </span>
       {isAdmin ? <button type="button" className="settlement-entry-edit" aria-label="지출 수정" disabled={saving} onClick={() => startEditExpense(e)} style={miniButton}>수정</button> : <span className="settlement-entry-edit" aria-hidden="true" />}
@@ -726,6 +742,47 @@ export default function ShowSettlementCard({
 
       {/* 증빙 첨부용 숨은 파일 선택 + 보기 모달 */}
       <input ref={receiptInputRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={onReceiptFile} />
+      {attachDraft && (() => {
+        const current = settlement.expenses.find(x => x.id === attachDraft.expenseId);
+        const candidates = settlement.expenses.filter(x => x.id !== attachDraft.expenseId && !x.receipt)
+          .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        const picked = candidates.filter(x => attachDraft.extraIds.includes(x.id));
+        const total = (Number(current?.amount) || 0) + picked.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+        const describe = (x) => [x.date, memoOf(x)].filter(Boolean).join(' · ');
+        return (
+          <div onClick={() => { if (!saving) setAttachDraft(null); }} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(15, 23, 42, .55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+            <div onClick={event => event.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 16, width: 'min(92vw, 440px)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10, overflow: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div style={{ minWidth: 0 }}>
+                  <strong style={{ fontSize: 13 }}>증빙 첨부 · {attachDraft.label}</strong>
+                  {current && <div style={{ marginTop: 3, fontSize: 12, color: '#475569', overflowWrap: 'anywhere' }}>{[describe(current), won(current.amount)].filter(Boolean).join(' · ')}</div>}
+                </div>
+                <button type="button" aria-label="닫기" disabled={saving} onClick={() => setAttachDraft(null)} style={{ border: 'none', background: 'none', fontWeight: 800, color: '#64748b', cursor: 'pointer', fontSize: 14 }}>✕</button>
+              </div>
+              <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 10, display: 'grid', gap: 4 }}>
+                <strong style={{ fontSize: 12, color: '#334155' }}>같은 사진에 함께 담긴 지출</strong>
+                <div style={{ fontSize: 11, color: '#94a3b8' }}>사진 한 장에 다른 지출도 들어 있으면 여기서 함께 체크하세요. 없으면 그대로 사진을 선택하면 됩니다.</div>
+                <div style={{ maxHeight: 240, overflowY: 'auto', display: 'grid' }}>
+                  {candidates.map(x => (
+                    <label key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 2px', borderTop: '1px dashed #f1f5f9', fontSize: 12, color: '#1e293b', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={attachDraft.extraIds.includes(x.id)} disabled={saving} onChange={() => toggleAttachExtra(x.id)} />
+                      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><b>{categoryOf(x)}</b>{describe(x) ? ` · ${describe(x)}` : ''}</span>
+                      <span style={{ fontWeight: 800, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{won(x.amount)}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', borderTop: '1px solid #e2e8f0', paddingTop: 10 }}>
+                <span style={{ fontSize: 12, color: '#475569', fontVariantNumeric: 'tabular-nums' }}>지출 {picked.length + 1}건 · {won(total)}</span>
+                <span style={{ display: 'inline-flex', gap: 6 }}>
+                  <button type="button" disabled={saving} onClick={() => setAttachDraft(null)} style={{ ...miniButton, padding: '8px 12px' }}>취소</button>
+                  <button type="button" disabled={saving} onClick={pickAttachFiles} style={{ ...miniButton, padding: '8px 14px', background: '#111827', color: '#fff', border: 'none' }}>{saving ? '저장 중…' : '사진 선택'}</button>
+                </span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {receiptView && (
         <div onClick={() => setReceiptView(null)} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(15, 23, 42, .55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div onClick={event => event.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 14, maxWidth: 'min(92vw, 560px)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10, overflow: 'auto' }}>
