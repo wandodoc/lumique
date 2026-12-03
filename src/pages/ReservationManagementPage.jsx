@@ -1770,7 +1770,7 @@ export default function ReservationManagementPage() {
           {!foldedSections.orders && (<>
 
           {/* 입장 관리 모드 (당일 모드) 토글 */}
-          <div className="reservation-checkin-toggle" style={{
+          <div className={`reservation-checkin-toggle${checkinMode ? ' on' : ''}`} style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
             padding: '14px 18px', borderRadius: 14,
             background: checkinMode ? '#111827' : '#f8fafc',
@@ -1781,9 +1781,9 @@ export default function ReservationManagementPage() {
               <span style={{ fontSize: 16 }}>🚪</span>
               <div>
                 <div style={{ fontWeight: 800, fontSize: 14, color: checkinMode ? '#f8fafc' : '#0f172a' }}>
-                  입장 관리 모드 (당일 모드)
+                  입장 관리 모드<span className="checkin-toggle-sub"> (당일 모드)</span>
                 </div>
-                <div style={{ fontSize: 12, color: checkinMode ? '#94a3b8' : '#64748b', marginTop: 2, fontWeight: 600 }}>
+                <div className="checkin-toggle-desc" style={{ fontSize: 12, color: checkinMode ? '#94a3b8' : '#64748b', marginTop: 2, fontWeight: 600 }}>
                   {checkinMode
                     ? '활성화됨 — 전체 명단이 한 화면에 나오고, 버튼 한 번으로 전원 입장 처리됩니다.'
                     : '활성화 시 당일 체크인에 필요한 핵심 4개 컬럼(입장 여부/이름/매수/전화번호)만 노출됩니다.'}
@@ -1794,13 +1794,13 @@ export default function ReservationManagementPage() {
               <button type="button" aria-pressed={checkinFullActive} onClick={() => setCheckinFull(v => !v)}
                 title={checkinFullActive ? '원래 화면으로 돌아가기 (Esc)' : '예매 내역만 화면 전체로 보기'}
                 style={{ marginLeft: 'auto', height: 36, padding: '0 12px', borderRadius: 10, border: '1.5px solid #4b5563', background: checkinFullActive ? '#f8fafc' : 'transparent', color: checkinFullActive ? '#111827' : '#f8fafc', fontSize: 13, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                {checkinFullActive ? '✕ 전체 화면 닫기' : '⛶ 전체 화면'}
+                {checkinFullActive ? '✕ 닫기' : '⛶ 전체 화면'}
               </button>
             )}
             <button
               type="button"
               aria-label="입장 관리 모드 켜기/끄기"
-              onClick={() => setCheckinMode(v => !v)}
+              onClick={() => { if (!checkinMode) setFilter('all'); setCheckinMode(v => !v); }}
               style={{
                 position: 'relative', width: 52, height: 28, borderRadius: 14, border: 'none',
                 background: checkinMode ? '#10b981' : '#cbd5e1', cursor: 'pointer', flexShrink: 0,
@@ -1832,8 +1832,8 @@ export default function ReservationManagementPage() {
                   style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', width: 38, height: 38, border: 'none', borderRadius: 10, background: '#f1f5f9', color: '#475569', fontSize: 15, fontWeight: 800, cursor: 'pointer' }}>✕</button>
               )}
             </div>
-            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-              {isAdmin && !checkinMode && (
+            {!checkinMode && <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+              {isAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowColSettings(true)}
@@ -1841,10 +1841,10 @@ export default function ReservationManagementPage() {
                 >⚙️ 컬럼 설정</button>
               )}
               <button type="button" className="btn-secondary" style={{ height: 42, padding: '0 14px', borderRadius: 12, fontWeight: 700, fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }} onClick={exportCsv}>CSV 내보내기</button>
-            </div>
+            </div>}
           </div>
 
-          <div className="reservation-filter-bar" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="reservation-filter-bar" style={{ display: checkinMode ? 'none' : 'flex', gap: 8, flexWrap: 'wrap' }}>
             {[
               ['전체', 'all'],
               ['입금대기', 'deposit-wait'],
@@ -1883,7 +1883,7 @@ export default function ReservationManagementPage() {
                   <div className="checkin-progress" aria-live="polite">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: 16, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>입장 {enteredTotal} / {ticketTotal}명</strong>
-                      <span style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>남은 예매 {waitingOrders}건 · 아직 안 온 사람이 위에 보입니다</span>
+                      <span style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>남은 예매 {waitingOrders}건</span>
                     </div>
                     <div style={{ height: 6, borderRadius: 4, background: '#e2e8f0', overflow: 'hidden', marginTop: 6 }}>
                       <div style={{ width: `${percent}%`, height: '100%', background: '#10b981', transition: 'width .2s' }} />
@@ -1899,7 +1899,7 @@ export default function ReservationManagementPage() {
                       const transfers = transferNamesOf(o);
                       const stepButton = { borderRadius: 10, border: '1.5px solid #cbd5e1', background: '#fff', color: '#334155', fontWeight: 800, cursor: 'pointer', flexShrink: 0 };
                       return (
-                        <div key={`c-${o.id}`} className={`checkin-row${done ? ' done' : ''}`}>
+                        <div key={`c-${o.id}`} className={`checkin-row${done ? ' done' : ''}${total > 1 ? ' multi' : ''}`}>
                           <div className="checkin-action">
                             <button type="button" className="checkin-main-btn" disabled={!isAdmin} onClick={() => toggleAttendance(o)}
                               style={{
@@ -1923,7 +1923,7 @@ export default function ReservationManagementPage() {
                             {transfers.length > 0 && <span style={{ color: '#2563eb', fontWeight: 700 }}> → {transfers.join(', ')}</span>}
                           </div>
                           <div className="checkin-count">{total}매</div>
-                          <div className="checkin-phone">{o.phone || '-'}</div>
+                          <div className="checkin-phone">{o.phone ? <a href={`tel:${stripHyphens(o.phone)}`}>{o.phone}</a> : '-'}</div>
                         </div>
                       );
                     };
