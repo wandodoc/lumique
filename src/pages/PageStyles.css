@@ -1243,7 +1243,7 @@
 }
 @media (max-width: 767px) {
   /* 입장 모드가 켜지면 안내 문구를 접고 한 줄짜리 얇은 바로 줄인다 */
-  .reservation-checkin-toggle.on { align-items: center !important; padding: 8px 12px !important; min-height: 0; gap: 8px !important; }
+  .reservation-checkin-toggle.on { align-items: center !important; padding: 8px 12px !important; min-height: 52px; gap: 8px !important; }
   .reservation-checkin-toggle.on > div:first-child { align-items: center !important; min-width: 0; }
   .reservation-checkin-toggle.on > div:first-child > div > div:first-child { white-space: nowrap; }
   .reservation-checkin-toggle.on .checkin-toggle-desc,
@@ -1255,8 +1255,11 @@
 .reservation-list-card.checkin-fullscreen {
   position: fixed !important; inset: 0; z-index: 60;
   margin: 0 !important; border: none !important; border-radius: 0 !important; box-shadow: none !important;
-  overflow-y: auto; overscroll-behavior: contain; align-content: start;
+  overflow-y: auto; overscroll-behavior: contain;
+  /* 세로로 쌓되 각 줄이 눌려 찌그러지지 않게 한다(높이가 고정된 grid에서는 줄이 0까지 줄어들 수 있다) */
+  display: flex !important; flex-direction: column;
   padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important;
 }
+.checkin-fullscreen > * { flex-shrink: 0; }
 .checkin-fullscreen .reservation-list-heading { display: none; }
 .checkin-fullscreen .checkin-sticky { top: 0; }
