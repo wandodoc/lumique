@@ -54,6 +54,29 @@ const initialOf = (name) => {
   if (/[a-z]/i.test(ch)) return 'A–Z';
   return '기타';
 };
+// 초성 검색: 검색어의 자음(ㄱ~ㅎ)은 그 초성으로 시작하는 글자와, 나머지 글자는 그대로 비교한다.
+// "ㄱㄱㅇ" → 강가연, "김ㄱ" → 김규리 처럼 섞어 써도 된다.
+const CHOSEONG_FULL = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const choseongOfChar = (ch) => {
+  const code = ch.charCodeAt(0);
+  return code >= 0xAC00 && code <= 0xD7A3 ? CHOSEONG_FULL[Math.floor((code - 0xAC00) / 588)] : '';
+};
+const matchesWithChoseong = (text, pattern) => {
+  const target = String(text || '').replace(/\s+/g, '').toLowerCase();
+  const query = String(pattern || '').replace(/\s+/g, '').toLowerCase();
+  if (!query) return true;
+  if (!/[ㄱ-ㅎ]/.test(query)) return target.includes(query);
+  for (let start = 0; start + query.length <= target.length; start += 1) {
+    let ok = true;
+    for (let i = 0; i < query.length; i += 1) {
+      const q = query[i];
+      const t = target[start + i];
+      if (q >= 'ㄱ' && q <= 'ㅎ' ? (choseongOfChar(t) !== q && t !== q) : t !== q) { ok = false; break; }
+    }
+    if (ok) return true;
+  }
+  return false;
+};
 const seatNamesOf = (o, count) => {
   const buyer = o?.audienceName || '(이름없음)';
   const names = transferNamesOf(o).slice(0, count);
@@ -617,7 +640,8 @@ export default function ReservationManagementPage() {
       if (concertId && !filterOrdersForShow([order], concertId).length) return false;
       
       const nameMatch = String(order.audienceName || '').toLowerCase().includes(q)
-        || transferNamesOf(order).some(name => name.toLowerCase().includes(q));
+        || matchesWithChoseong(order.audienceName, q)
+        || transferNamesOf(order).some(name => name.toLowerCase().includes(q) || matchesWithChoseong(name, q));
       const phoneMatch = qStripped.length > 0 && stripHyphens(order.phone).includes(qStripped);
       
       const matchesSearch = !q || nameMatch || phoneMatch;
@@ -1824,7 +1848,7 @@ export default function ReservationManagementPage() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder={checkinMode ? '이름 또는 전화번호 뒷자리' : '예매자명 또는 연락처 검색 (하이픈 없이 입력 가능)'}
+                placeholder={checkinMode ? '이름·초성(ㄱㄱㅇ) 또는 전화번호 뒷자리' : '예매자명 또는 연락처 검색 (하이픈 없이 입력 가능)'}
                 className="search-input"
                 inputMode="search" enterKeyHint="search" autoComplete="off"
                 style={{ width: '100%', paddingLeft: 38, paddingRight: 44, height: checkinMode ? 48 : 42, boxSizing: 'border-box', borderRadius: 12, fontSize: checkinMode ? 16 : 14 }}
