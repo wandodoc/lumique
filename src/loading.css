@@ -22,6 +22,14 @@
   color: var(--slate-500, #64748b);
   animation: pulse 1.5s infinite;
 }
+/* 로딩 문구 아래 안내: 오래 걸릴 때 새로고침을 권한다 */
+.loading-hint {
+  margin-top: -8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--slate-400, #94a3b8);
+  text-align: center;
+}
 @keyframes spin { 
   to { transform: rotate(360deg); } 
 }

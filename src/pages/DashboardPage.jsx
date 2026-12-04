@@ -102,7 +102,7 @@ export default function DashboardPage({ setTab }) {
     .sort((a, b) => b.datetime.localeCompare(a.datetime))
     .slice(0, 6);
 
-  if (state.loading) return <div className="page-loading">불러오는 중…</div>;
+  if (state.loading) return <div className="page-loading">불러오는 중…<div className="loading-hint" style={{ marginTop: 8 }}>로딩이 오래 걸리면 새로고침해 주세요.</div></div>;
 
   return (
     <div className="page fade-in">

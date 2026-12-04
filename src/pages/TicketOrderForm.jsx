@@ -807,6 +807,7 @@ export default function TicketOrderForm({ showId }) {
     <div className="loading-container" style={{ height: '100dvh' }}>
       <div className="loading-spinner"></div>
       <div className="loading-text">공연 정보를 불러오는 중입니다...</div>
+      <div className="loading-hint">로딩이 오래 걸리면 새로고침해 주세요.</div>
     </div>
   );
 

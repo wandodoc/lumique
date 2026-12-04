@@ -803,7 +803,7 @@ export default function ShowSettlementCard({
               <button type="button" aria-label="닫기" onClick={() => setReceiptView(null)} style={{ border: 'none', background: 'none', fontWeight: 800, color: '#64748b', cursor: 'pointer', fontSize: 14 }}>✕</button>
             </div>
             {receiptView.loading ? (
-              <div style={{ padding: 30, textAlign: 'center', color: '#64748b', fontSize: 13 }}>불러오는 중…</div>
+              <div style={{ padding: 30, textAlign: 'center', color: '#64748b', fontSize: 13 }}>불러오는 중…<div className="loading-hint" style={{ marginTop: 8 }}>로딩이 오래 걸리면 새로고침해 주세요.</div></div>
             ) : receiptView.images.length > 0 ? (
               <>
                 <img src={receiptView.images[receiptView.activeIndex]?.image} alt={`지출 증빙 ${receiptView.activeIndex + 1}`} style={{ maxWidth: '100%', maxHeight: '58vh', objectFit: 'contain', borderRadius: 8 }} />

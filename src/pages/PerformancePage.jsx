@@ -1205,6 +1205,7 @@ export default function PerformancePage() {
         <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '80px 0', gap: 16 }}>
           <div className="loading-spinner" style={{ width: 40, height: 40, borderWidth: 4 }}></div>
           <p className="loading-text" style={{ color: 'var(--slate-500)', fontSize: 15, fontWeight: 600, margin: 0 }}>공연 정보를 불러오는 중입니다...</p>
+          <div className="loading-hint">로딩이 오래 걸리면 새로고침해 주세요.</div>
         </div>
       ) : showsByYear.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '60px 0', background: '#fff', borderRadius: 12, border: '1px solid var(--slate-200)' }}>

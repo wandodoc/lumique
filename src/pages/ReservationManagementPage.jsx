@@ -1689,6 +1689,7 @@ export default function ReservationManagementPage() {
       <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '100dvh', gap: 16, background: '#f8fafc' }}>
         <div className="loading-spinner" style={{ width: 40, height: 40, borderWidth: 4 }}></div>
         <div className="loading-text" style={{ color: 'var(--slate-500)', fontSize: 15, fontWeight: 600 }}>데이터를 불러오는 중입니다...</div>
+        <div className="loading-hint">로딩이 오래 걸리면 새로고침해 주세요.</div>
       </div>
     );
   }
