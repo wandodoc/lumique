@@ -334,7 +334,7 @@ export default function MembersPage({ initialView = '회원 목록' }) {
         <div className="card card-pad" style={{ paddingBottom: 14 }}>
           <div className="flex-between" style={{ marginBottom: 10 }}>
             <span className="card-title" style={{ margin: 0 }}>공연 일정</span>
-            <button className="btn-sm" onClick={() => navigate('/concerts')}>공연 관리에서 추가/수정</button>
+            <button className="btn-sm" onClick={() => navigate('/admin/concerts')}>공연 관리에서 추가/수정</button>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {performances.length === 0 && (

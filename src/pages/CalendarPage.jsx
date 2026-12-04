@@ -665,7 +665,7 @@ export default function CalendarPage() {
               ))}
             </select>
           )}
-          <button type="button" className="btn-sm" onClick={() => navigate('/concerts')}>공연 관리에서 추가/수정</button>
+          <button type="button" className="btn-sm" onClick={() => navigate('/admin/concerts')}>공연 관리에서 추가/수정</button>
         </div>
       )}
 
@@ -786,7 +786,7 @@ export default function CalendarPage() {
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           cursor: 'pointer'
-                        }} onClick={() => navigate(`/calendar/detail/${dayActs[0].id}`)}>
+                        }} onClick={() => navigate(`/admin/calendar/detail/${dayActs[0].id}`)}>
                           <span style={{ fontWeight: 700, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>{dayActs[0].title}</span>
                           <small style={{ display: 'block', fontSize: '10px', marginTop: 2, color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis' }}>{dayActs[0].location}</small>
                         </div>
@@ -1598,7 +1598,7 @@ export default function CalendarPage() {
         const linkedSong = songs.find(s => s.id === act.songId);
         
         return (
-          <div className="modal-overlay" onClick={() => navigate('/calendar')}>
+          <div className="modal-overlay" onClick={() => navigate('/admin/calendar')}>
             <div className="modal-sheet" style={{ maxWidth: 440 }} onClick={e => e.stopPropagation()}>
               <div className="modal-handle" />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -1606,7 +1606,7 @@ export default function CalendarPage() {
                   <h3 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 4px' }}>🗓️ 일정 상세 보기</h3>
                   <p style={{ margin: 0, fontSize: 13, color: 'var(--slate-500)' }}>등록된 일정의 세부 정보를 확인합니다.</p>
                 </div>
-                <button type="button" onClick={() => navigate('/calendar')} className="btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 12 }}>닫기</button>
+                <button type="button" onClick={() => navigate('/admin/calendar')} className="btn-secondary" style={{ height: 32, padding: '0 12px', fontSize: 12 }}>닫기</button>
               </div>
               <hr style={{ border: 'none', borderTop: '1px solid var(--slate-100)', margin: '14px 0 16px 0' }} />
               
@@ -1628,7 +1628,7 @@ export default function CalendarPage() {
                 </div>
                 
                 <div style={{ display: 'flex', gap: 10 }}>
-                  <button type="button" onClick={() => navigate('/calendar')} className="btn-primary" style={{ flex: 1 }}>확인</button>
+                  <button type="button" onClick={() => navigate('/admin/calendar')} className="btn-primary" style={{ flex: 1 }}>확인</button>
                 </div>
               </div>
             </div>

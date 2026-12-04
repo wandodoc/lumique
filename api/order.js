@@ -2,7 +2,10 @@ import fs from 'fs';
 import path from 'path';
 
 export default async function handler(req, res) {
-  const cleanPath = (req.query.path || '').split('?')[0].replace(/^\/|\/$/g, '');
+  const rawPath = (req.query.path || '').split('?')[0].replace(/^\/|\/$/g, '');
+  // 관리 화면은 /admin 아래로 옮겼다. 미리보기 제목은 /admin을 뗀 경로로 찾는다.
+  const isAdminPath = rawPath === 'admin' || rawPath.startsWith('admin/');
+  const cleanPath = isAdminPath ? rawPath.replace(/^admin\/?/, '') : rawPath;
   const showId = req.query.id || (cleanPath.startsWith('concerts/') ? cleanPath.split('/')[1] : null);
   
   const indexPath = path.join(process.cwd(), 'dist', 'index.html');
@@ -60,7 +63,7 @@ export default async function handler(req, res) {
   };
 
   let title = 'Lumique';
-  let desc = '루미크 동아리의 통합 운영 관리 시스템입니다.';
+  let desc = '루미크 공연 예매는 안내받은 예매 링크로 접속해 주세요.';
   let img = '';
 
   let matchedMeta = null;
@@ -68,7 +71,7 @@ export default async function handler(req, res) {
     matchedMeta = PAGE_META['reservations'];
   } else if (cleanPath.startsWith('calendar/')) {
     matchedMeta = PAGE_META['calendar'];
-  } else {
+  } else if (isAdminPath) {
     matchedMeta = PAGE_META[cleanPath];
   }
 

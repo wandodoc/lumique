@@ -1013,9 +1013,9 @@ export default function PerformancePage() {
 
   const setDetail = (show) => {
     if (show) {
-      navigate(`/concerts/${show.id}`);
+      navigate(`/admin/concerts/${show.id}`);
     } else {
-      navigate('/concerts');
+      navigate('/admin/concerts');
     }
   };
 

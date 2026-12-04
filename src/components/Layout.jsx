@@ -13,7 +13,7 @@ export default function Layout({ children }) {
   
   const currentPath = location.pathname;
   // Match path exactly, or handle cases if needed (e.g. default to '/')
-  const currentTab = Object.keys(PAGE_TITLES).find(p => currentPath === p || (p !== '/' && currentPath.startsWith(p))) || '/';
+  const currentTab = Object.keys(PAGE_TITLES).find(p => currentPath === p || (p !== '/admin' && currentPath.startsWith(p))) || '/admin';
 
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [showPwdModal, setShowPwdModal] = useState(false);
@@ -34,7 +34,7 @@ export default function Layout({ children }) {
 
   const handleAddClick = () => {
     runWithAdmin(() => {
-      navigate('/ledger');
+      navigate('/admin/ledger');
       setShowExcelModal(true);
     });
   };
@@ -69,13 +69,13 @@ export default function Layout({ children }) {
             { 
               key: 'dues', 
               title: '회비 관리', 
-              paths: ['/ledger', '/dues', '/analytics'],
+              paths: ['/admin/ledger', '/admin/dues', '/admin/analytics'],
               icon: <svg viewBox="0 0 24 24"><path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             },
             { 
               key: 'activity', 
               title: '활동 관리', 
-              paths: ['/members', '/concerts', '/calendar'],
+              paths: ['/admin/members', '/admin/concerts', '/admin/calendar'],
               icon: <svg viewBox="0 0 24 24"><path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
             }
           ].map((g) => {
@@ -190,9 +190,9 @@ export default function Layout({ children }) {
       {/* 모바일 서브메뉴 플로팅 바 (Bottom Bar 바로 위) */}
       <div className={`mobile-submenu-bar ${activeSubmenu ? 'show' : ''}`}>
         {activeSubmenu === 'dues_group' && [
-          { id: 'ledger', label: '입출금 내역', icon: '📋', path: '/ledger' },
-          { id: 'dues', label: '납부 현황', icon: '✅', path: '/dues' },
-          { id: 'analytics', label: '요약', icon: '📊', path: '/analytics' },
+          { id: 'ledger', label: '입출금 내역', icon: '📋', path: '/admin/ledger' },
+          { id: 'dues', label: '납부 현황', icon: '✅', path: '/admin/dues' },
+          { id: 'analytics', label: '요약', icon: '📊', path: '/admin/analytics' },
         ].map(item => (
           <button key={item.id} 
             className={`submenu-item ${currentPath === item.path ? 'active' : ''}`}
@@ -207,9 +207,9 @@ export default function Layout({ children }) {
         ))}
 
         {activeSubmenu === 'activity_group' && [
-          { id: 'members', label: '회원 관리', icon: '👥', path: '/members' },
-          { id: 'perf', label: '공연 관리', icon: '🎭', path: '/concerts' },
-          { id: 'calendar', label: '연습 일정', icon: '📅', path: '/calendar' },
+          { id: 'members', label: '회원 관리', icon: '👥', path: '/admin/members' },
+          { id: 'perf', label: '공연 관리', icon: '🎭', path: '/admin/concerts' },
+          { id: 'calendar', label: '연습 일정', icon: '📅', path: '/admin/calendar' },
         ].map(item => (
           <button key={item.id} 
             className={`submenu-item ${currentPath === item.path ? 'active' : ''}`}
@@ -227,10 +227,10 @@ export default function Layout({ children }) {
       <nav className="bottom-nav">
         {MOBILE_TABS.map(t => {
           const isActive = (() => {
-            if (t.id === 'home') return currentPath === '/';
-            if (t.id === 'dues_group') return ['/ledger', '/dues', '/analytics'].includes(currentPath);
-            if (t.id === 'activity_group') return ['/members', '/concerts', '/calendar'].includes(currentPath) || currentPath.startsWith('/concerts/');
-            if (t.id === 'settings') return currentPath === '/settings';
+            if (t.id === 'home') return currentPath === '/admin' || currentPath === '/admin/';
+            if (t.id === 'dues_group') return ['/admin/ledger', '/admin/dues', '/admin/analytics'].includes(currentPath);
+            if (t.id === 'activity_group') return ['/admin/members', '/admin/concerts', '/admin/calendar'].includes(currentPath) || currentPath.startsWith('/admin/concerts/');
+            if (t.id === 'settings') return currentPath === '/admin/settings';
             return currentPath === t.path;
           })();
           
