@@ -505,6 +505,7 @@ export default function ReservationManagementPage() {
   // 입장 관리 모드에서 "예매 내역" 섹션만 화면 전체로 키워 보기 (새 창이 아니라 같은 페이지 안에서 확대)
   const [checkinFull, setCheckinFull] = useState(false);
   const checkinFullActive = checkinMode && checkinFull;
+  const [checkinTab, setCheckinTab] = useState('waiting'); // 입장 모드 명단 보기: 'waiting'(미입장) | 'done'(입장 완료)
   useEffect(() => {
     if (!checkinFullActive) return undefined;
     const previousOverflow = document.body.style.overflow;
@@ -1930,31 +1931,48 @@ export default function ReservationManagementPage() {
                         </div>
                       );
                     };
-                    // 아직 안 온 사람은 성의 초성별로 묶고, 입장 완료는 맨 아래 한 묶음으로 모은다.
+                    // 미입장 / 입장 완료를 탭으로 나눠 보고, 각 탭 안에서는 성의 초성별로 묶는다.
+                    // 검색 중에는 탭과 상관없이 양쪽 모두에서 찾아 준다(이미 입장한 사람을 "명단에 없다"고 착각하지 않도록).
                     const waiting = visibleOrders.filter(o => o.attendanceStatus !== ATTEND_DONE);
                     const finished = visibleOrders.filter(o => o.attendanceStatus === ATTEND_DONE);
-                    const groups = [];
-                    waiting.forEach(o => {
-                      const key = initialOf(o.audienceName);
-                      let group = groups.find(g => g.key === key);
-                      if (!group) { group = { key, items: [] }; groups.push(group); }
-                      group.items.push(o);
-                    });
+                    const searching = query.trim().length > 0;
+                    const groupByInitial = (list) => {
+                      const groups = [];
+                      list.forEach(o => {
+                        const key = initialOf(o.audienceName);
+                        let group = groups.find(g => g.key === key);
+                        if (!group) { group = { key, items: [] }; groups.push(group); }
+                        group.items.push(o);
+                      });
+                      return groups;
+                    };
+                    const showDone = !searching && checkinTab === 'done';
+                    const groups = groupByInitial(showDone ? finished : waiting);
                     const jumpTo = (key) => document.getElementById(`checkin-group-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    const tabStyle = (active) => ({ flex: 1, height: 40, borderRadius: 10, border: `1.5px solid ${active ? '#111827' : '#e2e8f0'}`, background: active ? '#111827' : '#fff', color: active ? '#fff' : '#475569', fontSize: 14, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' });
                     return (
                       <>
+                        {!searching && (
+                          <div role="tablist" aria-label="입장 명단 보기" style={{ display: 'flex', gap: 6 }}>
+                            <button type="button" role="tab" aria-selected={!showDone} onClick={() => setCheckinTab('waiting')} style={tabStyle(!showDone)}>미입장 {waiting.length}건</button>
+                            <button type="button" role="tab" aria-selected={showDone} onClick={() => setCheckinTab('done')} style={tabStyle(showDone)}>입장 완료 {finished.length}건</button>
+                          </div>
+                        )}
                         {groups.length > 1 && (
                           <div className="checkin-jump" aria-label="초성으로 바로 가기">
                             {groups.map(g => <button key={g.key} type="button" onClick={() => jumpTo(g.key)}>{g.key}<small>{g.items.length}</small></button>)}
                           </div>
                         )}
                         {groups.map(g => (
-                          <section key={g.key} id={`checkin-group-${g.key}`} className="checkin-group">
+                          <section key={g.key} id={`checkin-group-${g.key}`} className={`checkin-group${showDone ? ' done-view' : ''}`}>
                             <h4><b>{g.key}</b><span>{g.items.length}건</span></h4>
                             <div className="checkin-grid">{g.items.map(renderCard)}</div>
                           </section>
                         ))}
-                        {finished.length > 0 && (
+                        {!searching && groups.length === 0 && (
+                          <div style={{ padding: '36px 0', textAlign: 'center', color: '#94a3b8', fontSize: 14, fontWeight: 600 }}>{showDone ? '아직 입장한 사람이 없습니다.' : '모두 입장했습니다 🎉'}</div>
+                        )}
+                        {searching && finished.length > 0 && (
                           <section className="checkin-group">
                             <h4><b>입장 완료</b><span>{finished.length}건</span></h4>
                             <div className="checkin-grid">{finished.map(renderCard)}</div>
