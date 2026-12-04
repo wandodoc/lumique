@@ -1998,6 +1998,7 @@ export default function ReservationManagementPage() {
                           <div className="checkin-count">
                             {total > 1 && isAdmin ? (
                               <span className="checkin-stepper" title="일부만 왔을 때 인원을 직접 조절합니다">
+                                <span className="checkin-count-label">{total}매</span>
                                 <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 줄이기" disabled={entered <= 0} onClick={() => setEnteredCount(o, entered - 1)} style={{ ...stepButton, opacity: entered <= 0 ? 0.35 : 1 }}>−</button>
                                 <span className="checkin-step-count" style={{ color: done ? '#047857' : partial ? '#b45309' : '#64748b' }}>{entered}/{total}</span>
                                 <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 늘리기" disabled={entered >= total} onClick={() => setEnteredCount(o, entered + 1)} style={{ ...stepButton, opacity: entered >= total ? 0.35 : 1 }}>+</button>
