@@ -517,6 +517,19 @@ export default function ReservationManagementPage() {
     }, { replace: true });
   }, [checkinMode, checkinFull, checkinTab, setSearchParams]);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
+  // 방금 입장 처리한 건은 미입장 목록에서 바로 빼지 않고 제자리에 "완료"로 남겨 둔다.
+  // 누르는 순간 카드가 사라지며 목록이 당겨지면 다음 사람을 잘못 누르기 쉽기 때문. 탭을 바꾸거나 새로고침하면 정리된다.
+  const [heldDoneIds, setHeldDoneIds] = useState(() => new Set());
+  const checkinTabsRef = useRef(null);
+  const switchCheckinTab = (tab) => {
+    setHeldDoneIds(new Set());
+    setCheckinTab(tab);
+    // 탭을 바꿔 목록 길이가 달라져도 화면이 튀지 않게, 탭 줄이 화면 위로 넘어가 있었다면 탭 줄에 맞춰 준다.
+    requestAnimationFrame(() => {
+      const el = checkinTabsRef.current;
+      if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' });
+    });
+  };
   const routeShowTitle = searchParams.get('title');
 
   const [orders, setOrders] = useState([]);
@@ -545,12 +558,16 @@ export default function ReservationManagementPage() {
 
   useEffect(() => {
     if (!checkinFullActive) return undefined;
+    // 뒤에 깔린 페이지의 스크롤(막대)을 숨긴다. 스크롤 주체가 html일 수도 body일 수도 있어 둘 다 잠근다.
     const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden'; // 뒤에 깔린 페이지가 같이 스크롤되지 않게 한다
+    const previousRootOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
     const onKey = (event) => { if (event.key === 'Escape') setCheckinFull(false); };
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = previousOverflow;
+      document.documentElement.style.overflow = previousRootOverflow;
       window.removeEventListener('keydown', onKey);
     };
   }, [checkinFullActive]);
@@ -667,10 +684,7 @@ export default function ReservationManagementPage() {
     }).map((order, originalIndex) => ({ order, originalIndex, createdAt: Date.parse(order.createdAt) }))
       .sort((a, b) => {
         if (checkinMode) {
-          // 입장 완료 건은 아래로 내려 남은 사람만 위에 보이게 한다.
-          const aDone = a.order.attendanceStatus === ATTEND_DONE ? 1 : 0;
-          const bDone = b.order.attendanceStatus === ATTEND_DONE ? 1 : 0;
-          if (aDone !== bDone) return aDone - bDone;
+          // 미입장/입장 완료는 탭으로 나누므로 여기서는 이름순만 유지한다(체크해도 카드 순서가 바뀌지 않게).
           const byName = String(a.order.audienceName || '').localeCompare(
             String(b.order.audienceName || ''),
             'ko'
@@ -1496,6 +1510,7 @@ export default function ReservationManagementPage() {
       if (!Array.isArray(latest)) { setMappingErrorMsg(SERVER_LOAD_FAILED_MSG); return; }
       const pending = pendingEntryRef.current;
       setOrders(latest.map(o => (pending.has(o.id) ? { ...o, ...pending.get(o.id) } : o)));
+      setHeldDoneIds(new Set());
       setMappingErrorMsg('');
     } finally {
       setRefreshingOrders(false);
@@ -1511,6 +1526,9 @@ export default function ReservationManagementPage() {
     const patch = { enteredCount: next, attendanceStatus: total > 0 && next >= total ? ATTEND_DONE : ATTEND_WAIT };
     const previous = { enteredCount: Number(order.enteredCount) || 0, attendanceStatus: order.attendanceStatus || ATTEND_WAIT };
     pendingEntryRef.current.set(order.id, patch);
+    if (patch.attendanceStatus === ATTEND_DONE && order.attendanceStatus !== ATTEND_DONE) {
+      setHeldDoneIds(prev => new Set(prev).add(order.id));
+    }
     setOrders(prev => prev.map(o => (o.id === order.id ? { ...o, ...patch } : o)));
     const ok = await updateOrder(order.id, patch);
     const stillLatest = pendingEntryRef.current.get(order.id) === patch;
@@ -1992,8 +2010,11 @@ export default function ReservationManagementPage() {
                     };
                     // 미입장 / 입장 완료를 탭으로 나눠 보고, 각 탭 안에서는 성의 초성별로 묶는다.
                     // 검색 중에는 탭과 상관없이 양쪽 모두에서 찾아 준다(이미 입장한 사람을 "명단에 없다"고 착각하지 않도록).
-                    const waiting = visibleOrders.filter(o => o.attendanceStatus !== ATTEND_DONE);
-                    const finished = visibleOrders.filter(o => o.attendanceStatus === ATTEND_DONE);
+                    const isHeld = (o) => heldDoneIds.has(o.id);
+                    const waiting = visibleOrders.filter(o => o.attendanceStatus !== ATTEND_DONE || isHeld(o));
+                    const finished = visibleOrders.filter(o => o.attendanceStatus === ATTEND_DONE && !isHeld(o));
+                    const waitingCount = visibleOrders.filter(o => o.attendanceStatus !== ATTEND_DONE).length;
+                    const doneCount = visibleOrders.length - waitingCount;
                     const searching = query.trim().length > 0;
                     const groupByInitial = (list) => {
                       const groups = [];
@@ -2012,12 +2033,12 @@ export default function ReservationManagementPage() {
                     return (
                       <>
                         {!searching && (
-                          <div role="tablist" aria-label="입장 명단 보기" style={{ display: 'flex', gap: 6 }}>
-                            <button type="button" role="tab" aria-selected={!showDone} onClick={() => setCheckinTab('waiting')} style={tabStyle(!showDone)}>미입장 {waiting.length}건</button>
-                            <button type="button" role="tab" aria-selected={showDone} onClick={() => setCheckinTab('done')} style={tabStyle(showDone)}>입장 완료 {finished.length}건</button>
+                          <div ref={checkinTabsRef} role="tablist" aria-label="입장 명단 보기" style={{ display: 'flex', gap: 6, scrollMarginTop: 72 }}>
+                            <button type="button" role="tab" aria-selected={!showDone} onClick={() => switchCheckinTab('waiting')} style={tabStyle(!showDone)}>미입장 {waitingCount}건</button>
+                            <button type="button" role="tab" aria-selected={showDone} onClick={() => switchCheckinTab('done')} style={tabStyle(showDone)}>입장 완료 {doneCount}건</button>
                           </div>
                         )}
-                        {groups.length > 1 && (
+                        {groups.length > 0 && (
                           <div className="checkin-jump" aria-label="초성으로 바로 가기">
                             {groups.map(g => <button key={g.key} type="button" onClick={() => jumpTo(g.key)}>{g.key}<small>{g.items.length}</small></button>)}
                           </div>
