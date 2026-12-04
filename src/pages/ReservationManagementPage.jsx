@@ -1877,7 +1877,7 @@ export default function ReservationManagementPage() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder={checkinMode ? '이름·초성(ㄱㄱㅇ) 또는 전화번호 뒷자리' : '예매자명 또는 연락처 검색 (하이픈 없이 입력 가능)'}
+                placeholder={checkinMode ? '이름·초성 또는 전화번호' : '예매자명 또는 연락처 검색 (하이픈 없이 입력 가능)'}
                 className="search-input"
                 inputMode="search" enterKeyHint="search" autoComplete="off"
                 style={{ width: '100%', paddingLeft: 38, paddingRight: 44, height: checkinMode ? 48 : 42, boxSizing: 'border-box', borderRadius: 12, fontSize: checkinMode ? 16 : 14 }}
