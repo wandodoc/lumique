@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, useParams, useNavigate } from 'react-rout
 import { AppProvider } from './context/AppContext';
 import { AuthProvider } from './context/AuthContext';
 import Layout from './components/Layout';
+import RequireAdmin from './components/RequireAdmin';
 import { TABS } from './utils/navigation';
 import './App.css';
 import './loading.css';
@@ -61,10 +62,13 @@ export default function App() {
             <Route path="/form/:showId" element={<TicketOrderFormWrapper />} />
             <Route path="/events/:showId" element={<TicketOrderFormWrapper />} />
             {/* 다른 기기 브라우저에 남은 공연 사본을 서버로 되살리는 복구 페이지 (AppProvider 바깥) */}
-            <Route path="/recover" element={<RecoveryPage />} />
+            <Route path="/recover" element={<RequireAdmin><RecoveryPage /></RequireAdmin>} />
 
-            {/* Layout이 적용되는 메인 앱 라우트 (여기서만 AppProvider로 전체 상태를 로드) */}
+            {/* Layout이 적용되는 메인 앱 라우트 (여기서만 AppProvider로 전체 상태를 로드).
+                티켓 관리(/reservations, /manage)와 공개 예매 페이지를 뺀 모든 관리 화면은 로그인해야 열린다.
+                RequireAdmin이 AppProvider 바깥에 있어 로그인 전에는 회원·회계 데이터도 불러오지 않는다. */}
             <Route path="/*" element={
+              <RequireAdmin>
               <AppProvider>
                 <Layout>
                   <Routes>
@@ -82,6 +86,7 @@ export default function App() {
                   </Routes>
                 </Layout>
               </AppProvider>
+              </RequireAdmin>
             } />
           </Routes>
         </Suspense>

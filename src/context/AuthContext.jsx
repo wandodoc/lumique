@@ -8,7 +8,11 @@ const AuthContext = createContext(null);
 // 브라우저 데이터를 지우면 기본값으로 되돌아갔다. 로그인 세션 플래그만 이 기기에 남긴다.
 const DEFAULT_PASSWORD = 'lumique2026';
 const LEGACY_LS_PWD = 'lumique_pwd';
+// 로그인 세션: 이 기기에는 "로그인 당시의 비밀번호 해시"를 남긴다. 예전처럼 'true'만 적어 두면
+// 누구나 값을 직접 써넣어 통과할 수 있으므로, 접속할 때마다 서버의 현재 해시와 맞는지 확인한다.
+// (비밀번호를 바꾸면 다른 기기의 로그인도 자동으로 풀린다.)
 const SESSION_FLAG = 'isAdminAuthenticated';
+const readSessionToken = () => { try { return localStorage.getItem(SESSION_FLAG) || ''; } catch { return ''; } };
 
 async function sha256(text) {
   if (!globalThis.crypto?.subtle) throw new Error('이 브라우저에서는 보안 해시를 지원하지 않습니다. (HTTPS 필요)');
@@ -17,9 +21,9 @@ async function sha256(text) {
 }
 
 export function AuthProvider({ children }) {
-  const [isAdmin, setIsAdmin] = useState(() => {
-    try { return localStorage.getItem(SESSION_FLAG) === 'true'; } catch { return false; }
-  });
+  const [isAdmin, setIsAdmin] = useState(() => Boolean(readSessionToken()));
+  // 서버 해시와 대조한 결과: 'checking'(확인 중) | 'ok' | 'none'(로그인 안 됨) | 'error'(서버를 읽지 못함)
+  const [authStatus, setAuthStatus] = useState(() => (readSessionToken() ? 'checking' : 'none'));
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
   // 서버 해시를 한 번 읽어 두되, 로그인 시점에 항상 최신값을 다시 읽는다.
@@ -52,7 +56,15 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     loadServerHash().then(hash => {
       if (hash) { try { localStorage.removeItem(LEGACY_LS_PWD); } catch { /* ignore */ } }
-    });
+      const token = readSessionToken();
+      if (!token) { setAuthStatus('none'); return; }
+      if (!hash) { setAuthStatus('error'); return; } // 서버를 못 읽으면 판단을 미룬다 (보호된 화면은 열지 않는다)
+      if (token === hash) { setAuthStatus('ok'); return; }
+      // 서버 비밀번호와 맞지 않는 세션(직접 써넣은 값, 비밀번호 변경 전 로그인 등)은 로그아웃시킨다.
+      setIsAdmin(false);
+      setAuthStatus('none');
+      try { localStorage.removeItem(SESSION_FLAG); } catch { /* ignore */ }
+    }).catch(() => setAuthStatus(readSessionToken() ? 'error' : 'none'));
   }, [loadServerHash]);
 
   const verify = useCallback(async (password) => {
@@ -66,7 +78,8 @@ export function AuthProvider({ children }) {
     const ok = await verify(password);
     if (!ok) return false;
     setIsAdmin(true);
-    try { localStorage.setItem(SESSION_FLAG, 'true'); } catch { /* ignore */ }
+    setAuthStatus('ok');
+    try { localStorage.setItem(SESSION_FLAG, await sha256(password)); } catch { /* ignore */ }
     setShowLoginModal(false);
     if (pendingAction) {
       pendingAction();
@@ -77,12 +90,12 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     setIsAdmin(false);
+    setAuthStatus('none');
     try { localStorage.removeItem(SESSION_FLAG); } catch { /* ignore */ }
   }, []);
 
   const runWithAdmin = useCallback((action) => {
-    let authed = false;
-    try { authed = localStorage.getItem(SESSION_FLAG) === 'true'; } catch { /* ignore */ }
+    const authed = Boolean(readSessionToken());
     if (authed) {
       setIsAdmin(true); // 동기화 보장
       action();
@@ -99,6 +112,8 @@ export function AuthProvider({ children }) {
     const saved = await firebaseStorage.saveSettings({ adminPasswordHash: await sha256(newPassword) });
     if (!saved) throw new Error('서버에 새 비밀번호를 저장하지 못했습니다. 네트워크를 확인해 주세요.');
     hashRef.current = undefined;
+    // 비밀번호를 바꾼 이 기기는 로그인 상태를 유지한다 (다른 기기는 다음 접속 때 로그아웃된다).
+    try { if (readSessionToken()) localStorage.setItem(SESSION_FLAG, await sha256(newPassword)); } catch { /* ignore */ }
     return true;
   }, [verify]);
 
@@ -110,6 +125,7 @@ export function AuthProvider({ children }) {
   return (
     <AuthContext.Provider value={{
       isAdmin,
+      authStatus,
       login,
       logout,
       runWithAdmin,
