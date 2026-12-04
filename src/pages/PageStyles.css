@@ -1227,7 +1227,6 @@
 .checkin-phone { grid-area: phone; font-size: 12px; font-weight: 600; color: #64748b; font-variant-numeric: tabular-nums; }
 .checkin-action { grid-area: action; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .checkin-stepper { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.checkin-count-label { display: inline-block; min-width: 28px; text-align: right; white-space: nowrap; }
 .checkin-step-count { min-width: 30px; text-align: center; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .checkin-main-btn { flex: 0 0 auto !important; width: 84px; height: 38px; font-size: 13px; padding: 0; }
 .checkin-step-btn { width: 26px; height: 30px; font-size: 15px; line-height: 1; padding: 0; }

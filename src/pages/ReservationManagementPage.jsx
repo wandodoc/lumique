@@ -2003,8 +2003,6 @@ export default function ReservationManagementPage() {
                                 <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 늘리기" disabled={entered >= total} onClick={() => setEnteredCount(o, entered + 1)} style={{ ...stepButton, opacity: entered >= total ? 0.35 : 1 }}>+</button>
                               </span>
                             ) : null}
-                            {/* 매수는 모든 카드에서 입장 버튼 바로 왼쪽, 같은 자리에 둔다 */}
-                            <span className="checkin-count-label">{total}매</span>
                           </div>
                           <div className="checkin-phone">{o.phone ? <a href={`tel:${stripHyphens(o.phone)}`}>{o.phone}</a> : '-'}</div>
                         </div>
