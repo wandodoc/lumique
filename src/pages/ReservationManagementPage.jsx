@@ -500,7 +500,23 @@ export default function ReservationManagementPage() {
   const { isAdmin } = useAuth();
   const { id: concertId } = useParams();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // 입장 관리 모드·전체 화면·탭 상태는 주소(?checkin=1&full=1&tab=done)에 담아 둔다.
+  // 브라우저에서 새로고침해도 같은 화면으로 돌아오고, 저장소에는 아무것도 쓰지 않는다.
+  const [checkinMode, setCheckinMode] = useState(() => searchParams.get('checkin') === '1');
+  const [checkinFull, setCheckinFull] = useState(() => searchParams.get('full') === '1');
+  const [checkinTab, setCheckinTab] = useState(() => (searchParams.get('tab') === 'done' ? 'done' : 'waiting')); // 'waiting'(미입장) | 'done'(입장 완료)
+  useEffect(() => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      const put = (key, value) => { if (value) next.set(key, value); else next.delete(key); };
+      put('checkin', checkinMode ? '1' : '');
+      put('full', checkinMode && checkinFull ? '1' : '');
+      put('tab', checkinMode && checkinTab === 'done' ? 'done' : '');
+      return next.toString() === prev.toString() ? prev : next;
+    }, { replace: true });
+  }, [checkinMode, checkinFull, checkinTab, setSearchParams]);
+  const [refreshingOrders, setRefreshingOrders] = useState(false);
   const routeShowTitle = searchParams.get('title');
 
   const [orders, setOrders] = useState([]);
@@ -524,11 +540,9 @@ export default function ReservationManagementPage() {
   const [showDonationAccordion, setShowDonationAccordion] = useState(false);
 
   // 당일 현장 입장 관리 모드
-  const [checkinMode, setCheckinMode] = useState(false);
   // 입장 관리 모드에서 "예매 내역" 섹션만 화면 전체로 키워 보기 (새 창이 아니라 같은 페이지 안에서 확대)
-  const [checkinFull, setCheckinFull] = useState(false);
   const checkinFullActive = checkinMode && checkinFull;
-  const [checkinTab, setCheckinTab] = useState('waiting'); // 입장 모드 명단 보기: 'waiting'(미입장) | 'done'(입장 완료)
+
   useEffect(() => {
     if (!checkinFullActive) return undefined;
     const previousOverflow = document.body.style.overflow;
@@ -1473,6 +1487,21 @@ export default function ReservationManagementPage() {
     updateOrder(order.id, { depositStatus: isDone ? DEPOSIT_WAIT : DEPOSIT_DONE });
   };
 
+  // 화면은 그대로 두고 예매·입장 데이터만 서버에서 다시 읽는다 (다른 기기에서 체크한 내용 반영).
+  const refreshOrders = async () => {
+    if (refreshingOrders) return;
+    setRefreshingOrders(true);
+    try {
+      const latest = await firebaseStorage.loadOrders();
+      if (!Array.isArray(latest)) { setMappingErrorMsg(SERVER_LOAD_FAILED_MSG); return; }
+      const pending = pendingEntryRef.current;
+      setOrders(latest.map(o => (pending.has(o.id) ? { ...o, ...pending.get(o.id) } : o)));
+      setMappingErrorMsg('');
+    } finally {
+      setRefreshingOrders(false);
+    }
+  };
+
   // 입장 인원을 지정한 값으로 저장한다. 문 앞에서 바로 반응하도록 화면에 먼저 반영하고,
   // 서버 저장이 실패하면 원래 값으로 되돌린다.
   const setEnteredCount = async (order, nextCount) => {
@@ -1909,7 +1938,13 @@ export default function ReservationManagementPage() {
                   <div className="checkin-progress" aria-live="polite">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: 16, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>입장 {enteredTotal} / {ticketTotal}명</strong>
-                      <span style={{ fontSize: 12, color: '#64748b', fontWeight: 700 }}>남은 예매 {waitingOrders}건</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#64748b', fontWeight: 700 }}>
+                        남은 예매 {waitingOrders}건
+                        <button type="button" onClick={refreshOrders} disabled={refreshingOrders} title="화면은 그대로 두고 최신 입장 현황만 다시 불러옵니다"
+                          style={{ height: 32, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: 12, fontWeight: 800, cursor: refreshingOrders ? 'default' : 'pointer', whiteSpace: 'nowrap' }}>
+                          {refreshingOrders ? '불러오는 중…' : '↻ 새로고침'}
+                        </button>
+                      </span>
                     </div>
                     <div style={{ height: 6, borderRadius: 4, background: '#e2e8f0', overflow: 'hidden', marginTop: 6 }}>
                       <div style={{ width: `${percent}%`, height: '100%', background: '#10b981', transition: 'width .2s' }} />
