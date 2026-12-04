@@ -1223,11 +1223,11 @@
 /* 입장 완료 탭에서는 흐리게 하지 않고 또렷하게 보여 준다 */
 .checkin-group.done-view .checkin-row.done .checkin-name, .checkin-group.done-view .checkin-row.done .checkin-count, .checkin-group.done-view .checkin-row.done .checkin-phone { opacity: 1; }
 .checkin-name { grid-area: name; font-size: 15px; font-weight: 800; color: #0f172a; overflow-wrap: anywhere; min-width: 0; }
-.checkin-count { grid-area: count; font-size: 12px; font-weight: 800; color: #64748b; white-space: nowrap; }
+.checkin-count { grid-area: count; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: 12px; font-weight: 800; color: #64748b; white-space: nowrap; }
 .checkin-phone { grid-area: phone; font-size: 12px; font-weight: 600; color: #64748b; font-variant-numeric: tabular-nums; }
 .checkin-action { grid-area: action; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .checkin-stepper { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.checkin-count-label { margin-right: 4px; white-space: nowrap; }
+.checkin-count-label { display: inline-block; min-width: 28px; text-align: right; white-space: nowrap; }
 .checkin-step-count { min-width: 30px; text-align: center; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .checkin-main-btn { flex: 0 0 auto !important; width: 84px; height: 38px; font-size: 13px; padding: 0; }
 .checkin-step-btn { width: 26px; height: 30px; font-size: 15px; line-height: 1; padding: 0; }
