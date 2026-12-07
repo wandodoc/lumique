@@ -104,6 +104,7 @@ export default function ShowSettlementCard({
   show, isAdmin, onPatchShow,
   ticketCash, duesCoveredSum, duesCoveredCount, donations = [],
   participantIds, members, bandMembers,
+  transactions = [],
   collapsed = false, onToggleCollapse = null,
 }) {
   const [showCatPanel, setShowCatPanel] = useState(false);
@@ -123,6 +124,7 @@ export default function ShowSettlementCard({
   const [editingDonation, setEditingDonation] = useState(null); // { id, donorName, amount, date }
   const receiptInputRef = useRef(null);
   const [receiptTarget, setReceiptTarget] = useState(null); // 증빙을 첨부할 대상 { expenseId, key, extraIds }
+  const [txPicker, setTxPicker] = useState(null); // 입출금 장부 거래 연결 창 { expenseId, label, query }
   const [attachDraft, setAttachDraft] = useState(null); // 첨부 전 "함께 묶을 지출" 선택 창 { expenseId, key, label, extraIds }
   const [receiptView, setReceiptView] = useState(null); // { id(지출), key(증빙 문서), label, loading, images, activeIndex }
 
@@ -422,6 +424,16 @@ export default function ShowSettlementCard({
       else setReceiptView(prev => (prev ? { ...prev, images, activeIndex: Math.min(prev.activeIndex, images.length - 1) } : prev));
     } finally { setSaving(false); }
   };
+  // ── 입출금 장부(붙여 넣은 실제 거래 내역)와 지출 연결 ──
+  // 장부는 건드리지 않고, 지출 건에 연결한 거래의 요약(tx)만 적어 둔다. 거래 하나에 여러 지출을 연결할 수 있다
+  // (한 번의 이체로 여러 지출을 정산한 경우).
+  const linkTransaction = async (expenseId, tx) => {
+    const ok = await save({ expenses: settlement.expenses.map(x => (x.id === expenseId ? { ...x, tx: { id: tx.id, datetime: tx.datetime || '', description: tx.description || '', amount: Number(tx.amount) || 0 } } : x)) });
+    if (ok) setTxPicker(null);
+  };
+  const unlinkTransaction = async (expenseId) => {
+    await save({ expenses: settlement.expenses.map(x => { if (x.id !== expenseId) return x; const { tx: _drop, ...rest } = x; return rest; }) });
+  };
   const startEditExpense = (e) => setEditingExpense({ id: e.id, category: categoryOf(e), date: e.date || '', memo: memoOf(e), amount: formatAmountInput(e.amount), paidBy: e.paidBy || '' });
 
   const toggleGroup = (key) => setOpenGroups(prev => ({ ...prev, [key]: !prev[key] }));
@@ -454,6 +466,13 @@ export default function ShowSettlementCard({
           <button type="button" aria-label="증빙 보기" title="첨부된 증빙 보기" disabled={saving} onClick={() => openReceipt(e, groupName)} style={{ ...miniButton, color: '#1d4ed8', border: '1px solid #bfdbfe', background: '#eff6ff' }}>증빙 있음</button>
         ) : (isAdmin && (
           <button type="button" aria-label="증빙 첨부" title="영수증 사진 첨부" disabled={saving} onClick={() => attachReceipt(e, groupName)} style={{ ...miniButton, color: '#64748b', border: '1px solid #cbd5e1', background: '#f8fafc' }}>증빙 첨부</button>
+        ))}
+      </span>
+      <span className="settlement-entry-tx">
+        {e.tx ? (
+          <button type="button" aria-label="연결된 거래 보기" title={`${String(e.tx.datetime || '').slice(0, 10)} ${e.tx.description || ''} ${won(e.tx.amount)}`} disabled={saving || !isAdmin} onClick={() => setTxPicker({ expenseId: e.id, label: groupName, query: '' })} style={{ ...miniButton, color: '#047857', border: '1px solid #a7f3d0', background: '#ecfdf5', cursor: isAdmin ? 'pointer' : 'default' }}>거래 연결됨</button>
+        ) : (isAdmin && (
+          <button type="button" aria-label="장부 거래 연결" title="입출금 내역의 실제 거래와 연결" disabled={saving} onClick={() => setTxPicker({ expenseId: e.id, label: groupName, query: '' })} style={{ ...miniButton, color: '#64748b', border: '1px solid #cbd5e1', background: '#f8fafc' }}>거래 연결</button>
         ))}
       </span>
       {isAdmin ? <button type="button" className="settlement-entry-edit" aria-label="지출 수정" disabled={saving} onClick={() => startEditExpense(e)} style={miniButton}>수정</button> : <span className="settlement-entry-edit" aria-hidden="true" />}
@@ -525,13 +544,14 @@ export default function ShowSettlementCard({
         .settlement-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 40px; align-items: start; }
         .settlement-entry-actions {
           display: grid;
-          grid-template-columns: 72px 112px 44px 44px 84px;
+          grid-template-columns: 72px 68px 76px 44px 44px 84px;
           align-items: center;
           column-gap: 6px;
           flex: 0 0 auto;
         }
         .settlement-entry-status { min-width: 0; }
         .settlement-entry-receipt { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+        .settlement-entry-tx { display: inline-flex; align-items: center; min-width: 0; }
         .settlement-entry-edit, .settlement-entry-delete { width: 44px; }
         .settlement-entry-amount { min-width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
         @media (max-width: 860px) { .settlement-cols { grid-template-columns: 1fr; gap: 20px; } }
@@ -539,7 +559,7 @@ export default function ShowSettlementCard({
           .settlement-entry-actions {
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 72px;
             grid-template-areas:
-              "status receipt receipt"
+              "status receipt tx"
               "edit delete amount";
             column-gap: 4px;
             row-gap: 4px;
@@ -548,6 +568,7 @@ export default function ShowSettlementCard({
           }
           .settlement-entry-status { grid-area: status; }
           .settlement-entry-receipt { grid-area: receipt; }
+          .settlement-entry-tx { grid-area: tx; justify-content: flex-end; }
           .settlement-entry-edit { grid-area: edit; }
           .settlement-entry-delete { grid-area: delete; }
           .settlement-entry-amount { grid-area: amount; }
@@ -709,6 +730,7 @@ export default function ShowSettlementCard({
                 </div>
               )}
               {showExpenseTotal > 0 && showOwedTotal === 0 && <div style={{ ...descStyle, color: '#047857' }}>모두 정산 완료</div>}
+              {isAdmin && settlement.expenses.length > 0 && <div style={descStyle}>장부 거래 연결 {settlement.expenses.filter(x => x.tx).length} / {settlement.expenses.length}건</div>}
             </div>
             <div style={{ ...amountStyle, fontSize: 17 }}>{won(showExpenseTotal)}</div>
           </div>
@@ -742,6 +764,75 @@ export default function ShowSettlementCard({
 
       {/* 증빙 첨부용 숨은 파일 선택 + 보기 모달 */}
       <input ref={receiptInputRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={onReceiptFile} />
+      {txPicker && (() => {
+        const expense = settlement.expenses.find(x => x.id === txPicker.expenseId);
+        if (!expense) return null;
+        const expenseAmount = Number(expense.amount) || 0;
+        const expenseTime = Date.parse(expense.date || '') || 0;
+        // 같은 거래에 이미 연결된 지출(이 공연 안에서)
+        const linkedByTx = new Map();
+        settlement.expenses.forEach(x => { if (x.tx?.id) linkedByTx.set(x.tx.id, [...(linkedByTx.get(x.tx.id) || []), x]); });
+        const q = txPicker.query.replace(/\s+/g, '').toLowerCase();
+        const digits = q.replace(/[^0-9]/g, '');
+        const rows = transactions
+          .filter(t => t && t.type !== 'income')
+          .filter(t => !q || String(t.description || '').replace(/\s+/g, '').toLowerCase().includes(q) || String(t.datetime || '').includes(txPicker.query.trim()) || (digits && String(Math.round(Number(t.amount) || 0)).includes(digits)))
+          .map(t => {
+            const amount = Number(t.amount) || 0;
+            const time = Date.parse(String(t.datetime || '').slice(0, 10)) || 0;
+            const dayGap = expenseTime && time ? Math.abs(time - expenseTime) / 86400000 : 9999;
+            return { t, amount, exact: amount === expenseAmount, dayGap };
+          })
+          // 금액이 같은 거래를 먼저, 그 안에서는 지출 날짜와 가까운 순서로 보여 준다.
+          .sort((a, b) => (Number(b.exact) - Number(a.exact)) || (a.dayGap - b.dayGap) || String(b.t.datetime || '').localeCompare(String(a.t.datetime || '')));
+        const shown = rows.slice(0, 60);
+        const detail = [expense.date, memoOf(expense), won(expenseAmount)].filter(Boolean).join(' · ');
+        return (
+          <div onClick={() => { if (!saving) setTxPicker(null); }} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(15, 23, 42, .55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+            <div onClick={event => event.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 16, width: 'min(94vw, 520px)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div style={{ minWidth: 0 }}>
+                  <strong style={{ fontSize: 13 }}>거래 연결 · {txPicker.label}</strong>
+                  <div style={{ marginTop: 3, fontSize: 12, color: '#475569', overflowWrap: 'anywhere' }}>{detail}</div>
+                </div>
+                <button type="button" aria-label="닫기" disabled={saving} onClick={() => setTxPicker(null)} style={{ border: 'none', background: 'none', fontWeight: 800, color: '#64748b', cursor: 'pointer', fontSize: 14 }}>✕</button>
+              </div>
+              {expense.tx && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 10, background: '#ecfdf5', border: '1px solid #a7f3d0', fontSize: 12 }}>
+                  <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}><b style={{ color: '#047857' }}>연결된 거래</b> · {String(expense.tx.datetime || '').slice(0, 10)} · {expense.tx.description || '(내용 없음)'} · <b>{won(expense.tx.amount)}</b></span>
+                  <button type="button" disabled={saving} onClick={() => unlinkTransaction(expense.id)} style={dangerMini}>연결 해제</button>
+                </div>
+              )}
+              <input type="text" value={txPicker.query} onChange={ev => setTxPicker(prev => ({ ...prev, query: ev.target.value }))} placeholder="거래 내용·날짜·금액으로 검색" aria-label="거래 검색" autoFocus style={{ ...inputStyle, width: '100%', boxSizing: 'border-box' }} />
+              <div style={{ fontSize: 11, color: '#94a3b8' }}>입출금 내역의 출금 거래입니다. 금액이 같은 거래가 위에, 지출 날짜와 가까운 순서로 나옵니다.</div>
+              <div style={{ overflowY: 'auto', display: 'grid', minHeight: 80 }}>
+                {transactions.length === 0 && <div style={{ padding: '24px 0', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>불러온 거래 내역이 없습니다. 입출금 내역에 거래를 먼저 등록해 주세요.</div>}
+                {transactions.length > 0 && shown.length === 0 && <div style={{ padding: '24px 0', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>조건에 맞는 거래가 없습니다.</div>}
+                {shown.map(({ t, amount, exact }) => {
+                  const current = expense.tx?.id === t.id;
+                  const others = (linkedByTx.get(t.id) || []).filter(x => x.id !== expense.id);
+                  return (
+                    <button key={t.id} type="button" disabled={saving || current} onClick={() => linkTransaction(expense.id, t)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', padding: '9px 6px', border: 'none', borderTop: '1px dashed #f1f5f9', background: current ? '#ecfdf5' : 'none', cursor: current ? 'default' : 'pointer', fontSize: 12, color: '#1e293b' }}>
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: 'block', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.description || '(내용 없음)'}</span>
+                        <span style={{ display: 'block', marginTop: 2, fontSize: 11, color: '#64748b' }}>
+                          {String(t.datetime || '').slice(0, 16)}{t.category ? ` · ${t.category}` : ''}
+                          {others.length > 0 && <span style={{ color: '#b45309', fontWeight: 700 }}> · 다른 지출 {others.length}건 연결됨</span>}
+                        </span>
+                      </span>
+                      {exact && <span style={{ padding: '2px 7px', borderRadius: 8, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: 10, fontWeight: 800, whiteSpace: 'nowrap' }}>금액 일치</span>}
+                      {current && <span style={{ color: '#047857', fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap' }}>연결됨</span>}
+                      <span style={{ fontWeight: 800, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{won(amount)}</span>
+                    </button>
+                  );
+                })}
+                {rows.length > shown.length && <div style={{ padding: '8px 0', textAlign: 'center', color: '#94a3b8', fontSize: 11 }}>{rows.length - shown.length}건 더 있습니다. 검색으로 좁혀 주세요.</div>}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {attachDraft && (() => {
         const current = settlement.expenses.find(x => x.id === attachDraft.expenseId);
         const candidates = settlement.expenses.filter(x => x.id !== attachDraft.expenseId && !x.receipt)

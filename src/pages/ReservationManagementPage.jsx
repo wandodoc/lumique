@@ -517,6 +517,7 @@ export default function ReservationManagementPage() {
     }, { replace: true });
   }, [checkinMode, checkinFull, checkinTab, setSearchParams]);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
+  const [ledgerTransactions, setLedgerTransactions] = useState([]); // 입출금 장부 거래 (정산 지출과 연결하는 용도)
   // 방금 입장 처리한 건은 미입장 목록에서 바로 빼지 않고 제자리에 "완료"로 남겨 둔다.
   // 누르는 순간 카드가 사라지며 목록이 당겨지면 다음 사람을 잘못 누르기 쉽기 때문. 탭을 바꾸거나 새로고침하면 정리된다.
   const [heldDoneIds, setHeldDoneIds] = useState(() => new Set());
@@ -628,6 +629,7 @@ export default function ReservationManagementPage() {
         setMappingErrorMsg(SERVER_LOAD_FAILED_MSG);
       }
       setMembers(fbData?.members || []);
+      setLedgerTransactions(Array.isArray(fbData?.transactions) ? fbData.transactions : []);
       setPerformanceParticipants(fbData?.performanceParticipants && typeof fbData.performanceParticipants === 'object' && !Array.isArray(fbData.performanceParticipants) ? fbData.performanceParticipants : {});
       setBandMembers(fbData?.bandMembers && typeof fbData.bandMembers === 'object' && !Array.isArray(fbData.bandMembers) ? fbData.bandMembers : {});
       setLoading(false);
@@ -2187,6 +2189,7 @@ export default function ReservationManagementPage() {
             participantIds={currentShowParticipantIds}
             members={members}
             bandMembers={bandMembers}
+            transactions={isAdmin ? ledgerTransactions : []}
           />
         )}
 
