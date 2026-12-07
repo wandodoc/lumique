@@ -5,6 +5,7 @@ import { formatKRW, isRefundTx, normalizeCategory } from '../utils/calculations'
 import { INCOME_CATEGORIES, EXPENSE_CATEGORIES, CATEGORY_ICONS } from '../data/constants';
 import ExcelImportModal from '../components/ExcelImportModal';
 import EditTransactionModal from '../components/EditTransactionModal';
+import TxExpenseLinkModal from '../components/TxExpenseLinkModal';
 import './Pages.css';
 
 const PARTS_FILTER = ['전체', 'VOIX · SESSION', 'DANCE', '공통'];
@@ -13,7 +14,7 @@ const TYPES_FILTER = ['전체', '수입', '지출'];
 export default function TransactionPage() {
   const { state, dispatch } = useApp();
   const { isAdmin, runWithAdmin } = useAuth();
-  const { transactions, members } = state;
+  const { transactions, members, shows } = state;
 
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [partFilter, setPartFilter] = useState('전체');
@@ -24,6 +25,15 @@ export default function TransactionPage() {
   const [unclassifiedOnly, setUnclassifiedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingTx, setEditingTx] = useState(null);
+  const [linkingTx, setLinkingTx] = useState(null); // 공연 정산 지출과 연결할 거래
+  // 거래 id → 연결된 공연 정산 지출 건수
+  const expenseLinkCount = useMemo(() => {
+    const map = new Map();
+    (shows || []).forEach(show => (Array.isArray(show?.settlement?.expenses) ? show.settlement.expenses : []).forEach(e => {
+      if (e?.tx?.id) map.set(e.tx.id, (map.get(e.tx.id) || 0) + 1);
+    }));
+    return map;
+  }, [shows]);
   
   // 일괄 수정(Batch Edit) 관련 상태
   const [isBatchMode, setIsBatchMode] = useState(false);
@@ -450,6 +460,18 @@ export default function TransactionPage() {
                   );
                 })()}
                 
+                {tx.type !== 'income' && (expenseLinkCount.get(tx.id) || isAdmin) && !isBatchMode && (() => {
+                  const count = expenseLinkCount.get(tx.id) || 0;
+                  const style = { marginLeft: 6, fontSize: 10, fontWeight: 700, borderRadius: 4, padding: '1px 6px', cursor: isAdmin ? 'pointer' : 'default', whiteSpace: 'nowrap',
+                    ...(count ? { color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0' } : { color: '#64748b', background: '#f8fafc', border: '1px solid #cbd5e1' }) };
+                  return (
+                    <button type="button" disabled={!isAdmin} title="공연 정산에 기록한 지출과 연결" style={style}
+                      onClick={event => { event.stopPropagation(); setLinkingTx(tx); }}>
+                      {count ? `공연 지출 ${count}건 연결됨` : '공연 지출 연결'}
+                    </button>
+                  );
+                })()}
+
                 {/* 모바일 화면에서만 거래 내용(메모)을 이름 하단에 노출 */}
                 {tx.note && <div className="mobile-only-note text-muted" style={{ fontSize: 11, marginTop: 2 }}>{tx.note}</div>}
 
@@ -542,6 +564,10 @@ export default function TransactionPage() {
       </div>
 
       {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} />}
+      {linkingTx && (
+        <TxExpenseLinkModal tx={linkingTx} shows={shows} onClose={() => setLinkingTx(null)}
+          onSaved={(latestShows) => { dispatch({ type: 'SET_SHOWS', shows: latestShows }); setLinkingTx(null); }} />
+      )}
       {showExcelModal && <ExcelImportModal onClose={() => setShowExcelModal(false)} />}
     </div>
   );
