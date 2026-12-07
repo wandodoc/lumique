@@ -13,6 +13,26 @@ export function isRefundTx(tx, allTransactionsMap) {
   return false;
 }
 
+/**
+ * 상계 거래(예: 200만 원을 한 번에 출금한 뒤 20만 원을 다시 입금)를 반영한 실제 금액.
+ * 이 거래와 "상계 거래 연결"로 묶인 반대 유형 거래의 금액을 뺀다.
+ * 반환: { gross, offset, net }
+ */
+export function netAmountOf(tx, transactions) {
+  const gross = Number(tx?.amount) || 0;
+  if (!tx) return { gross, offset: 0, net: gross };
+  const seen = new Set();
+  let offset = 0;
+  (transactions || []).forEach(other => {
+    if (!other || other.id === tx.id || other.type === tx.type || seen.has(other.id)) return;
+    if (other.linkedTxId === tx.id || tx.linkedTxId === other.id) {
+      seen.add(other.id);
+      offset += Number(other.amount) || 0;
+    }
+  });
+  return { gross, offset, net: Math.max(0, gross - offset) };
+}
+
 export function sortByPartAndName(arr) {
   const partOrder = { 'VOIX': 1, 'DANCE': 2, 'SESSION': 3, '공통': 4 };
   const getPartWeight = p => partOrder[p] || 99;

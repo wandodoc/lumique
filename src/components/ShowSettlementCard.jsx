@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { firebaseStorage } from '../utils/firebaseStorage';
+import { netAmountOf } from '../utils/calculations';
 
 // 공연 정산표: 수입(티켓 판매·부원 관람분·공연 부원 회비·후원금)과 지출(항목별 묶음)을 한 표로 본다.
 // 설정·지출·항목 목록은 공연 레코드의 settlement 필드, 후원금은 기존 extraDonationList에 저장한다.
@@ -124,7 +125,7 @@ export default function ShowSettlementCard({
   const [editingDonation, setEditingDonation] = useState(null); // { id, donorName, amount, date }
   const receiptInputRef = useRef(null);
   const [receiptTarget, setReceiptTarget] = useState(null); // 증빙을 첨부할 대상 { expenseId, key, extraIds }
-  const [txPicker, setTxPicker] = useState(null); // 입출금 장부 거래 연결 창 { expenseId, label, query }
+  const [txPicker, setTxPicker] = useState(null); // 입출금 장부 거래 연결 창 { expenseId, label, query, tx(고른 거래), ids(함께 묶을 지출 id) }
   const [attachDraft, setAttachDraft] = useState(null); // 첨부 전 "함께 묶을 지출" 선택 창 { expenseId, key, label, extraIds }
   const [receiptView, setReceiptView] = useState(null); // { id(지출), key(증빙 문서), label, loading, images, activeIndex }
 
@@ -427,12 +428,29 @@ export default function ShowSettlementCard({
   // ── 입출금 장부(붙여 넣은 실제 거래 내역)와 지출 연결 ──
   // 장부는 건드리지 않고, 지출 건에 연결한 거래의 요약(tx)만 적어 둔다. 거래 하나에 여러 지출을 연결할 수 있다
   // (한 번의 이체로 여러 지출을 정산한 경우).
-  const linkTransaction = async (expenseId, tx) => {
-    const ok = await save({ expenses: settlement.expenses.map(x => (x.id === expenseId ? { ...x, tx: { id: tx.id, datetime: tx.datetime || '', description: tx.description || '', amount: Number(tx.amount) || 0 } } : x)) });
+  const txSnapshotOf = (tx) => {
+    const { gross, net } = netAmountOf(tx, transactions);
+    return { id: tx.id, datetime: tx.datetime || '', description: tx.description || '', amount: gross, net };
+  };
+  // 고른 거래에 체크한 지출을 모두 연결하고, 그 거래에 연결돼 있다가 체크가 풀린 지출은 연결을 푼다.
+  const saveTransactionLinks = async (tx, ids) => {
+    const wanted = new Set(ids);
+    const snapshot = txSnapshotOf(tx);
+    const ok = await save({ expenses: settlement.expenses.map(x => {
+      if (wanted.has(x.id)) return { ...x, tx: snapshot };
+      if (x.tx?.id === tx.id) { const { tx: _drop, ...rest } = x; return rest; }
+      return x;
+    }) });
     if (ok) setTxPicker(null);
   };
-  const unlinkTransaction = async (expenseId) => {
-    await save({ expenses: settlement.expenses.map(x => { if (x.id !== expenseId) return x; const { tx: _drop, ...rest } = x; return rest; }) });
+  // 이미 연결된 지출을 누르면 그 거래와 함께 묶인 지출 목록을 바로 연다.
+  const openTxPicker = (e, label) => {
+    if (e.tx?.id) {
+      const tx = transactions.find(t => t.id === e.tx.id) || e.tx;
+      setTxPicker({ expenseId: e.id, label, query: '', tx, ids: settlement.expenses.filter(x => x.tx?.id === e.tx.id).map(x => x.id) });
+    } else {
+      setTxPicker({ expenseId: e.id, label, query: '', tx: null, ids: [e.id] });
+    }
   };
   const startEditExpense = (e) => setEditingExpense({ id: e.id, category: categoryOf(e), date: e.date || '', memo: memoOf(e), amount: formatAmountInput(e.amount), paidBy: e.paidBy || '' });
 
@@ -470,9 +488,9 @@ export default function ShowSettlementCard({
       </span>
       <span className="settlement-entry-tx">
         {e.tx ? (
-          <button type="button" aria-label="연결된 거래 보기" title={`${String(e.tx.datetime || '').slice(0, 10)} ${e.tx.description || ''} ${won(e.tx.amount)}`} disabled={saving || !isAdmin} onClick={() => setTxPicker({ expenseId: e.id, label: groupName, query: '' })} style={{ ...miniButton, color: '#047857', border: '1px solid #a7f3d0', background: '#ecfdf5', cursor: isAdmin ? 'pointer' : 'default' }}>거래 연결됨</button>
+          <button type="button" aria-label="연결된 거래 보기" title={`${String(e.tx.datetime || '').slice(0, 10)} ${e.tx.description || ''} ${won(e.tx.net ?? e.tx.amount)}`} disabled={saving || !isAdmin} onClick={() => openTxPicker(e, groupName)} style={{ ...miniButton, color: '#047857', border: '1px solid #a7f3d0', background: '#ecfdf5', cursor: isAdmin ? 'pointer' : 'default' }}>거래 연결됨</button>
         ) : (isAdmin && (
-          <button type="button" aria-label="장부 거래 연결" title="입출금 내역의 실제 거래와 연결" disabled={saving} onClick={() => setTxPicker({ expenseId: e.id, label: groupName, query: '' })} style={{ ...miniButton, color: '#64748b', border: '1px solid #cbd5e1', background: '#f8fafc' }}>거래 연결</button>
+          <button type="button" aria-label="장부 거래 연결" title="입출금 내역의 실제 거래와 연결" disabled={saving} onClick={() => openTxPicker(e, groupName)} style={{ ...miniButton, color: '#64748b', border: '1px solid #cbd5e1', background: '#f8fafc' }}>거래 연결</button>
         ))}
       </span>
       {isAdmin ? <button type="button" className="settlement-entry-edit" aria-label="지출 수정" disabled={saving} onClick={() => startEditExpense(e)} style={miniButton}>수정</button> : <span className="settlement-entry-edit" aria-hidden="true" />}
@@ -767,63 +785,131 @@ export default function ShowSettlementCard({
       {txPicker && (() => {
         const expense = settlement.expenses.find(x => x.id === txPicker.expenseId);
         if (!expense) return null;
+        const overlay = { position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(15, 23, 42, .55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 };
+        const sheet = { background: '#fff', borderRadius: 14, padding: 16, width: 'min(94vw, 520px)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10 };
+        const closeButton = <button type="button" aria-label="닫기" disabled={saving} onClick={() => setTxPicker(null)} style={{ border: 'none', background: 'none', fontWeight: 800, color: '#64748b', cursor: 'pointer', fontSize: 14 }}>✕</button>;
+        const exactBadge = { padding: '2px 7px', borderRadius: 8, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: 10, fontWeight: 800, whiteSpace: 'nowrap' };
+
+        // ── 2단계: 고른 거래로 정산한 지출을 여러 건 체크 ──
+        if (txPicker.tx) {
+          const tx = txPicker.tx;
+          const { gross, offset, net } = tx.net !== undefined && !transactions.some(t => t.id === tx.id)
+            ? { gross: Number(tx.amount) || 0, offset: Math.max(0, (Number(tx.amount) || 0) - (Number(tx.net) || 0)), net: Number(tx.net) || 0 }
+            : netAmountOf(tx, transactions);
+          const ids = new Set(txPicker.ids || []);
+          const rows = [...settlement.expenses].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+          const total = rows.filter(x => ids.has(x.id)).reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+          const toggle = (id) => setTxPicker(prev => (prev ? { ...prev, ids: (prev.ids || []).includes(id) ? prev.ids.filter(x => x !== id) : [...(prev.ids || []), id] } : prev));
+          const selectable = rows.filter(x => !x.tx?.id || x.tx.id === tx.id);
+          const unpaidIds = selectable.filter(x => !x.tx?.id).map(x => x.id);
+          return (
+            <div onClick={() => { if (!saving) setTxPicker(null); }} style={overlay}>
+              <div onClick={event => event.stopPropagation()} style={sheet}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <strong style={{ fontSize: 13 }}>거래 연결 · 이 거래로 정산한 지출 선택</strong>
+                  {closeButton}
+                </div>
+                <div style={{ padding: '8px 10px', borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12, display: 'grid', gap: 3 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{String(tx.datetime || '').slice(0, 16)} · <b>{tx.description || '(내용 없음)'}</b> · <b>{won(gross)}</b></span>
+                    <button type="button" disabled={saving} onClick={() => setTxPicker(prev => ({ ...prev, tx: null }))} style={miniButton}>다른 거래</button>
+                  </div>
+                  {offset > 0
+                    ? <div style={{ color: '#1d4ed8', fontWeight: 700 }}>다시 입금된 {won(offset)}을 빼고 실제 {won(net)}으로 비교합니다.</div>
+                    : <div style={{ fontSize: 11, color: '#94a3b8' }}>넉넉히 출금한 뒤 일부를 다시 입금했다면, 입출금 내역에서 그 입금 거래를 '상계 거래 연결'로 이 출금과 묶어 주세요.</div>}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 11, color: '#94a3b8' }}>한 번에 출금해 정산한 지출을 모두 체크하세요.</span>
+                  {unpaidIds.length > 0 && (
+                    <button type="button" disabled={saving} onClick={() => setTxPicker(prev => ({ ...prev, ids: [...new Set([...(prev.ids || []), ...unpaidIds])] }))} style={miniButton}>연결 안 된 지출 모두 선택</button>
+                  )}
+                </div>
+                <div style={{ overflowY: 'auto', display: 'grid', minHeight: 80 }}>
+                  {rows.map(x => {
+                    const elsewhere = Boolean(x.tx?.id) && x.tx.id !== tx.id;
+                    const memo = memoOf(x);
+                    return (
+                      <label key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 2px', borderTop: '1px dashed #f1f5f9', fontSize: 12, color: elsewhere ? '#94a3b8' : '#1e293b', cursor: elsewhere ? 'default' : 'pointer' }}>
+                        <input type="checkbox" checked={ids.has(x.id)} disabled={saving || elsewhere} onChange={() => toggle(x.id)} />
+                        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <b>{categoryOf(x)}</b>{x.date ? ` · ${x.date}` : ''}{memo ? ` · ${memo}` : ''}{String(x.paidBy || '').trim() ? ` · ${String(x.paidBy).trim()}` : ''}
+                          {elsewhere && <span> · 다른 거래에 연결됨</span>}
+                        </span>
+                        <span style={{ fontWeight: 800, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{won(x.amount)}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 12, color: '#475569', fontVariantNumeric: 'tabular-nums' }}>
+                    선택 {ids.size}건 · 합계 <b>{won(total)}</b> / {offset > 0 ? '실제 금액' : '거래 금액'} {won(net)}
+                    {ids.size > 0 && (total === net
+                      ? <span style={{ color: '#047857', fontWeight: 800 }}> · 일치</span>
+                      : <span style={{ color: '#b45309', fontWeight: 800 }}> · 차이 {won(Math.abs(net - total))}</span>)}
+                  </span>
+                  <span style={{ display: 'inline-flex', gap: 6 }}>
+                    <button type="button" disabled={saving} onClick={() => setTxPicker(null)} style={{ ...miniButton, padding: '8px 12px' }}>취소</button>
+                    <button type="button" disabled={saving} onClick={() => saveTransactionLinks(tx, [...ids])} style={{ ...miniButton, padding: '8px 14px', background: '#111827', color: '#fff', border: 'none' }}>{saving ? '저장 중…' : ids.size === 0 ? '연결 해제' : '연결 저장'}</button>
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        }
+
+        // ── 1단계: 장부에서 거래 고르기 ──
         const expenseAmount = Number(expense.amount) || 0;
         const expenseTime = Date.parse(expense.date || '') || 0;
-        // 같은 거래에 이미 연결된 지출(이 공연 안에서)
+        const unlinkedTotal = settlement.expenses.filter(x => !x.tx?.id).reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
         const linkedByTx = new Map();
-        settlement.expenses.forEach(x => { if (x.tx?.id) linkedByTx.set(x.tx.id, [...(linkedByTx.get(x.tx.id) || []), x]); });
+        settlement.expenses.forEach(x => { if (x.tx?.id) linkedByTx.set(x.tx.id, (linkedByTx.get(x.tx.id) || 0) + 1); });
         const q = txPicker.query.replace(/\s+/g, '').toLowerCase();
         const digits = q.replace(/[^0-9]/g, '');
         const rows = transactions
           .filter(t => t && t.type !== 'income')
           .filter(t => !q || String(t.description || '').replace(/\s+/g, '').toLowerCase().includes(q) || String(t.datetime || '').includes(txPicker.query.trim()) || (digits && String(Math.round(Number(t.amount) || 0)).includes(digits)))
           .map(t => {
-            const amount = Number(t.amount) || 0;
+            const amounts = netAmountOf(t, transactions);
             const time = Date.parse(String(t.datetime || '').slice(0, 10)) || 0;
             const dayGap = expenseTime && time ? Math.abs(time - expenseTime) / 86400000 : 9999;
-            return { t, amount, exact: amount === expenseAmount, dayGap };
+            // 이 지출 한 건과 같거나, 아직 연결 안 된 지출 전체 합계와 같으면(한 번에 출금) 맨 위로 올린다.
+            const match = amounts.net === expenseAmount ? '금액 일치' : (unlinkedTotal > 0 && amounts.net === unlinkedTotal ? '미연결 합계와 일치' : '');
+            return { t, ...amounts, match, dayGap };
           })
-          // 금액이 같은 거래를 먼저, 그 안에서는 지출 날짜와 가까운 순서로 보여 준다.
-          .sort((a, b) => (Number(b.exact) - Number(a.exact)) || (a.dayGap - b.dayGap) || String(b.t.datetime || '').localeCompare(String(a.t.datetime || '')));
+          .sort((a, b) => (Number(Boolean(b.match)) - Number(Boolean(a.match))) || (a.dayGap - b.dayGap) || String(b.t.datetime || '').localeCompare(String(a.t.datetime || '')));
         const shown = rows.slice(0, 60);
         const detail = [expense.date, memoOf(expense), won(expenseAmount)].filter(Boolean).join(' · ');
         return (
-          <div onClick={() => { if (!saving) setTxPicker(null); }} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(15, 23, 42, .55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-            <div onClick={event => event.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 16, width: 'min(94vw, 520px)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div onClick={() => { if (!saving) setTxPicker(null); }} style={overlay}>
+            <div onClick={event => event.stopPropagation()} style={sheet}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                 <div style={{ minWidth: 0 }}>
                   <strong style={{ fontSize: 13 }}>거래 연결 · {txPicker.label}</strong>
                   <div style={{ marginTop: 3, fontSize: 12, color: '#475569', overflowWrap: 'anywhere' }}>{detail}</div>
                 </div>
-                <button type="button" aria-label="닫기" disabled={saving} onClick={() => setTxPicker(null)} style={{ border: 'none', background: 'none', fontWeight: 800, color: '#64748b', cursor: 'pointer', fontSize: 14 }}>✕</button>
+                {closeButton}
               </div>
-              {expense.tx && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 10, background: '#ecfdf5', border: '1px solid #a7f3d0', fontSize: 12 }}>
-                  <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}><b style={{ color: '#047857' }}>연결된 거래</b> · {String(expense.tx.datetime || '').slice(0, 10)} · {expense.tx.description || '(내용 없음)'} · <b>{won(expense.tx.amount)}</b></span>
-                  <button type="button" disabled={saving} onClick={() => unlinkTransaction(expense.id)} style={dangerMini}>연결 해제</button>
-                </div>
-              )}
               <input type="text" value={txPicker.query} onChange={ev => setTxPicker(prev => ({ ...prev, query: ev.target.value }))} placeholder="거래 내용·날짜·금액으로 검색" aria-label="거래 검색" autoFocus style={{ ...inputStyle, width: '100%', boxSizing: 'border-box' }} />
-              <div style={{ fontSize: 11, color: '#94a3b8' }}>입출금 내역의 출금 거래입니다. 금액이 같은 거래가 위에, 지출 날짜와 가까운 순서로 나옵니다.</div>
+              <div style={{ fontSize: 11, color: '#94a3b8' }}>입출금 내역의 출금 거래입니다. 거래를 고르면 그 거래로 정산한 지출을 여러 건 체크할 수 있습니다. (아직 연결 안 된 지출 합계 {won(unlinkedTotal)})</div>
               <div style={{ overflowY: 'auto', display: 'grid', minHeight: 80 }}>
                 {transactions.length === 0 && <div style={{ padding: '24px 0', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>불러온 거래 내역이 없습니다. 입출금 내역에 거래를 먼저 등록해 주세요.</div>}
                 {transactions.length > 0 && shown.length === 0 && <div style={{ padding: '24px 0', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>조건에 맞는 거래가 없습니다.</div>}
-                {shown.map(({ t, amount, exact }) => {
-                  const current = expense.tx?.id === t.id;
-                  const others = (linkedByTx.get(t.id) || []).filter(x => x.id !== expense.id);
+                {shown.map(({ t, gross, offset, net, match }) => {
+                  const linkedCount = linkedByTx.get(t.id) || 0;
                   return (
-                    <button key={t.id} type="button" disabled={saving || current} onClick={() => linkTransaction(expense.id, t)}
-                      style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', padding: '9px 6px', border: 'none', borderTop: '1px dashed #f1f5f9', background: current ? '#ecfdf5' : 'none', cursor: current ? 'default' : 'pointer', fontSize: 12, color: '#1e293b' }}>
+                    <button key={t.id} type="button" disabled={saving}
+                      onClick={() => setTxPicker(prev => ({ ...prev, tx: t, ids: [...new Set([prev.expenseId, ...settlement.expenses.filter(x => x.tx?.id === t.id).map(x => x.id)])] }))}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', padding: '9px 6px', border: 'none', borderTop: '1px dashed #f1f5f9', background: 'none', cursor: 'pointer', fontSize: 12, color: '#1e293b' }}>
                       <span style={{ flex: 1, minWidth: 0 }}>
                         <span style={{ display: 'block', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.description || '(내용 없음)'}</span>
                         <span style={{ display: 'block', marginTop: 2, fontSize: 11, color: '#64748b' }}>
                           {String(t.datetime || '').slice(0, 16)}{t.category ? ` · ${t.category}` : ''}
-                          {others.length > 0 && <span style={{ color: '#b45309', fontWeight: 700 }}> · 다른 지출 {others.length}건 연결됨</span>}
+                          {offset > 0 && <span style={{ color: '#1d4ed8', fontWeight: 700 }}> · {won(gross)} 중 {won(offset)} 다시 입금</span>}
+                          {linkedCount > 0 && <span style={{ color: '#b45309', fontWeight: 700 }}> · 지출 {linkedCount}건 연결됨</span>}
                         </span>
                       </span>
-                      {exact && <span style={{ padding: '2px 7px', borderRadius: 8, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: 10, fontWeight: 800, whiteSpace: 'nowrap' }}>금액 일치</span>}
-                      {current && <span style={{ color: '#047857', fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap' }}>연결됨</span>}
-                      <span style={{ fontWeight: 800, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{won(amount)}</span>
+                      {match && <span style={exactBadge}>{match}</span>}
+                      <span style={{ fontWeight: 800, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{won(net)}</span>
                     </button>
                   );
                 })}

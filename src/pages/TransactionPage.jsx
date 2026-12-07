@@ -565,7 +565,7 @@ export default function TransactionPage() {
 
       {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} />}
       {linkingTx && (
-        <TxExpenseLinkModal tx={linkingTx} shows={shows} onClose={() => setLinkingTx(null)}
+        <TxExpenseLinkModal tx={linkingTx} shows={shows} transactions={transactions} onClose={() => setLinkingTx(null)}
           onSaved={(latestShows) => { dispatch({ type: 'SET_SHOWS', shows: latestShows }); setLinkingTx(null); }} />
       )}
       {showExcelModal && <ExcelImportModal onClose={() => setShowExcelModal(false)} />}

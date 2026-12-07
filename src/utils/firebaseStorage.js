@@ -228,8 +228,10 @@ export const firebaseStorage = {
   // 입출금 거래 1건과 공연 정산 지출들의 연결을 한 번에 맞춘다 (입출금 내역 화면에서 사용).
   // targets: Set("<공연id>::<지출id>") — 여기에 든 지출은 이 거래에 연결하고, 이 거래에 연결돼 있던 나머지는 푼다.
   // 서버의 최신 공연 목록 위에서 해당 지출의 tx 필드만 바꾸므로, 화면이 오래돼도 다른 정산 내용을 덮어쓰지 않는다.
-  setTransactionExpenseLinks: (tx, targets) => readModifyWriteList('shows', list => {
-    const snapshot = { id: tx.id, datetime: tx.datetime || '', description: tx.description || '', amount: Number(tx.amount) || 0 };
+  // net: 상계 거래(다시 입금된 금액)를 뺀 실제 금액. 없으면 거래 금액 그대로.
+  setTransactionExpenseLinks: (tx, targets, net) => readModifyWriteList('shows', list => {
+    const amount = Number(tx.amount) || 0;
+    const snapshot = { id: tx.id, datetime: tx.datetime || '', description: tx.description || '', amount, net: Number.isFinite(Number(net)) ? Number(net) : amount };
     const updatedAt = new Date().toISOString();
     return list.map(show => {
       const expenses = show?.settlement?.expenses;

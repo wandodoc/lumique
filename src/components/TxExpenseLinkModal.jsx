@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { firebaseStorage } from '../utils/firebaseStorage';
+import { netAmountOf } from '../utils/calculations';
 
 // 입출금 거래 1건을 공연 정산 지출(여러 건 가능)과 연결하는 창.
 // 공연 정산 화면의 "거래 연결"과 같은 데이터(지출의 tx 필드)를 쓴다.
@@ -8,8 +9,9 @@ const categoryOf = (e) => (String(e?.category ?? '').trim() || String(e?.label |
 const memoOf = (e) => (e?.memo !== undefined ? String(e.memo) : String(e?.label || '').split('_').slice(1).join('_'));
 const keyOf = (show, e) => `${show.id}::${e.id}`;
 
-export default function TxExpenseLinkModal({ tx, shows, onClose, onSaved }) {
-  const txAmount = Number(tx.amount) || 0;
+export default function TxExpenseLinkModal({ tx, shows, transactions = [], onClose, onSaved }) {
+  // 출금 뒤 일부를 다시 입금한 경우(상계 거래 연결)에는 그만큼 뺀 실제 금액으로 지출 합계와 비교한다.
+  const { gross, offset, net: txAmount } = netAmountOf(tx, transactions);
   const txTime = Date.parse(String(tx.datetime || '').slice(0, 10)) || 0;
 
   const rows = useMemo(() => {
@@ -60,7 +62,7 @@ export default function TxExpenseLinkModal({ tx, shows, onClose, onSaved }) {
     if (saving || !dirty) return;
     setSaving(true);
     setError('');
-    const saved = await firebaseStorage.setTransactionExpenseLinks(tx, selected);
+    const saved = await firebaseStorage.setTransactionExpenseLinks(tx, selected, txAmount);
     setSaving(false);
     if (!Array.isArray(saved)) { setError('저장에 실패했습니다. 네트워크를 확인하고 다시 시도해 주세요.'); return; }
     onSaved(saved);
@@ -73,8 +75,13 @@ export default function TxExpenseLinkModal({ tx, shows, onClose, onSaved }) {
         <div>
           <h3 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>공연 지출 연결</h3>
           <div style={{ marginTop: 4, fontSize: 13, color: '#475569', overflowWrap: 'anywhere' }}>
-            {String(tx.datetime || '').slice(0, 16)} · <b>{tx.description || '(내용 없음)'}</b> · <b>{won(txAmount)}</b>
+            {String(tx.datetime || '').slice(0, 16)} · <b>{tx.description || '(내용 없음)'}</b> · <b>{won(gross)}</b>
           </div>
+          {offset > 0 ? (
+            <div style={{ marginTop: 4, fontSize: 12, color: '#1d4ed8', fontWeight: 700 }}>다시 입금된 {won(offset)}을 빼고 실제 {won(txAmount)}으로 비교합니다.</div>
+          ) : (
+            <div style={{ marginTop: 4, fontSize: 11, color: '#94a3b8' }}>넉넉히 출금한 뒤 일부를 다시 입금했다면, 그 입금 거래를 열어 '상계 거래 연결'로 이 출금과 묶어 주세요. 그 금액을 뺀 실제 금액으로 비교합니다.</div>
+          )}
         </div>
         <input type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="공연명·항목·메모·금액으로 검색" aria-label="지출 검색"
           style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 }} />
@@ -102,7 +109,7 @@ export default function TxExpenseLinkModal({ tx, shows, onClose, onSaved }) {
         </div>
         <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 10, display: 'grid', gap: 8 }}>
           <div style={{ fontSize: 12, color: '#475569', fontVariantNumeric: 'tabular-nums' }}>
-            선택 {selectedRows.length}건 · 합계 <b>{won(selectedTotal)}</b> / 거래 금액 {won(txAmount)}
+            선택 {selectedRows.length}건 · 합계 <b>{won(selectedTotal)}</b> / {offset > 0 ? '실제 금액' : '거래 금액'} {won(txAmount)}
             {selectedRows.length > 0 && (selectedTotal === txAmount
               ? <span style={{ color: '#047857', fontWeight: 800 }}> · 일치</span>
               : <span style={{ color: '#b45309', fontWeight: 800 }}> · 차이 {won(Math.abs(txAmount - selectedTotal))}</span>)}
