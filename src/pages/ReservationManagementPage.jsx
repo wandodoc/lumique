@@ -13,6 +13,7 @@ import { countSoldByTier, resolveActivePrice, cleanPriceTier, formatTierUntil, r
 import { sortByPartAndName } from '../utils/calculations';
 import { filterOrdersForShow, resolveShowByAnyId } from '../utils/performances';
 import ShowSettlementCard from '../components/ShowSettlementCard';
+import LoginModal from '../components/LoginModal';
 
 const genTierId = () => `tier-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -497,7 +498,9 @@ function AddPerformerPicker({ members, excludeIds = [], onAdd, triggerText = '+ 
 }
 
 export default function ReservationManagementPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, runWithAdmin, showLoginModal } = useAuth();
+  // 이 페이지는 로그인 없이도 열리므로, 로그인이 필요한 동작을 누르면 조용히 무시하지 않고 로그인 창을 띄운다.
+  const promptLogin = () => runWithAdmin(() => {});
   const { id: concertId } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1770,6 +1773,7 @@ export default function ReservationManagementPage() {
 
   return (
     <div className="page fade-in reservation-management-page" style={{ background: '#f8fafc', minHeight: '100dvh' }}>
+      {showLoginModal && <LoginModal />}
       {showColSettings && (
         <ColumnSettingsPanel
           colOrder={colOrder}
@@ -1843,6 +1847,13 @@ export default function ReservationManagementPage() {
           </div>
 
           {!foldedSections.orders && (<>
+
+          {!isAdmin && (
+            <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 12, background: '#fffbeb', border: '1.5px solid #fcd34d' }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#92400e', lineHeight: 1.45 }}>지금은 보기 전용입니다. 입장 처리·수정은 관리자 로그인 후에 할 수 있습니다.</span>
+              <button type="button" onClick={promptLogin} style={{ height: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#111827', color: '#fff', fontSize: 14, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>관리자 로그인</button>
+            </div>
+          )}
 
           {/* 입장 관리 모드 (당일 모드) 토글 */}
           <div className={`reservation-checkin-toggle${checkinMode ? ' on' : ''}`} style={{
@@ -1982,9 +1993,9 @@ export default function ReservationManagementPage() {
                       return (
                         <div key={`c-${o.id}`} className={`checkin-row${done ? ' done' : ''}${total > 1 ? ' multi' : ''}`}>
                           <div className="checkin-action">
-                            <button type="button" className="checkin-main-btn" disabled={!isAdmin} onClick={() => toggleAttendance(o)}
+                            <button type="button" className="checkin-main-btn" onClick={() => (isAdmin ? toggleAttendance(o) : promptLogin())}
                               style={{
-                                flex: 1, minWidth: 0, borderRadius: 10, fontWeight: 800, whiteSpace: 'nowrap', cursor: isAdmin ? 'pointer' : 'default',
+                                flex: 1, minWidth: 0, borderRadius: 10, fontWeight: 800, whiteSpace: 'nowrap', cursor: 'pointer',
                                 border: `1.5px solid ${done ? '#10b981' : partial ? '#f59e0b' : '#111827'}`,
                                 background: done ? '#10b981' : partial ? '#fef3c7' : '#111827',
                                 color: done ? '#fff' : partial ? '#92400e' : '#fff',
