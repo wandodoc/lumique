@@ -1524,8 +1524,9 @@ export default function ReservationManagementPage() {
 
   // 입장 인원을 지정한 값으로 저장한다. 문 앞에서 바로 반응하도록 화면에 먼저 반영하고,
   // 서버 저장이 실패하면 원래 값으로 되돌린다.
+  // 입장 처리는 당일 현장에서 누구나 바로 쓸 수 있어야 하므로 로그인 없이도 된다 (그 밖의 수정은 관리자만).
   const setEnteredCount = async (order, nextCount) => {
-    if (!isAdmin || dataLoadFailed) return;
+    if (dataLoadFailed) return;
     const total = Math.max(0, Number(order.ticketCount) || 0);
     const next = Math.max(0, Math.min(total, Math.floor(Number(nextCount) || 0)));
     const patch = { enteredCount: next, attendanceStatus: total > 0 && next >= total ? ATTEND_DONE : ATTEND_WAIT };
@@ -1542,7 +1543,6 @@ export default function ReservationManagementPage() {
   };
   // 한 번 누르면 예매한 인원 전원 입장. 이미 전원 입장한 건은 확인 후 취소한다.
   const toggleAttendance = (order) => {
-    if (!isAdmin) return;
     const total = Number(order.ticketCount) || 0;
     const entered = Number(order.enteredCount) || 0;
     if (total > 0 && entered >= total) {
@@ -1747,7 +1747,7 @@ export default function ReservationManagementPage() {
                 border: `1.5px solid ${isEntered ? '#10b981' : currentEntered > 0 ? '#f59e0b' : 'var(--slate-200)'}`,
                 background: isEntered ? '#10b981' : currentEntered > 0 ? '#fef3c7' : '#fff',
                 color: isEntered ? '#fff' : currentEntered > 0 ? '#92400e' : '#64748b',
-                fontSize: 12, fontWeight: 800, cursor: isAdmin ? 'pointer' : 'default',
+                fontSize: 12, fontWeight: 800, cursor: 'pointer',
                 whiteSpace: 'nowrap', transition: 'all 0.2s', boxSizing: 'border-box',
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
               }}
@@ -1848,9 +1848,9 @@ export default function ReservationManagementPage() {
 
           {!foldedSections.orders && (<>
 
-          {!isAdmin && (
+          {!isAdmin && !checkinMode && (
             <div role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 12, background: '#fffbeb', border: '1.5px solid #fcd34d' }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#92400e', lineHeight: 1.45 }}>지금은 보기 전용입니다. 입장 처리·수정은 관리자 로그인 후에 할 수 있습니다.</span>
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#92400e', lineHeight: 1.45 }}>입장 처리는 로그인 없이 할 수 있습니다. 입금·예매 수정·삭제는 관리자 로그인 후에 할 수 있습니다.</span>
               <button type="button" onClick={promptLogin} style={{ height: 40, padding: '0 16px', borderRadius: 10, border: 'none', background: '#111827', color: '#fff', fontSize: 14, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>관리자 로그인</button>
             </div>
           )}
@@ -1993,7 +1993,7 @@ export default function ReservationManagementPage() {
                       return (
                         <div key={`c-${o.id}`} className={`checkin-row${done ? ' done' : ''}${total > 1 ? ' multi' : ''}`}>
                           <div className="checkin-action">
-                            <button type="button" className="checkin-main-btn" onClick={() => (isAdmin ? toggleAttendance(o) : promptLogin())}
+                            <button type="button" className="checkin-main-btn" onClick={() => toggleAttendance(o)}
                               style={{
                                 flex: 1, minWidth: 0, borderRadius: 10, fontWeight: 800, whiteSpace: 'nowrap', cursor: 'pointer',
                                 border: `1.5px solid ${done ? '#10b981' : partial ? '#f59e0b' : '#111827'}`,
@@ -2009,7 +2009,7 @@ export default function ReservationManagementPage() {
                           </div>
                           {/* 여러 매 예매는 매수 자리에 인원 조절(− 1/3 +)을 둔다. 입장 버튼은 모든 카드에서 같은 자리·같은 크기. */}
                           <div className="checkin-count">
-                            {total > 1 && isAdmin ? (
+                            {total > 1 ? (
                               <span className="checkin-stepper" title="일부만 왔을 때 인원을 직접 조절합니다">
                                 <button type="button" className="checkin-step-btn" aria-label="입장 인원 1명 줄이기" disabled={entered <= 0} onClick={() => setEnteredCount(o, entered - 1)} style={{ ...stepButton, opacity: entered <= 0 ? 0.35 : 1 }}>−</button>
                                 <span className="checkin-step-count" style={{ color: done ? '#047857' : partial ? '#b45309' : '#64748b' }}>{entered}/{total}</span>
