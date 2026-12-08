@@ -14,7 +14,7 @@ const newSplitItem = (type) => ({
   memberId: ''
 });
 
-export default function EditTransactionModal({ tx, onClose }) {
+export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0, onLinkExpenses = null }) {
   const { state, dispatch } = useApp();
   const { runWithAdmin } = useAuth();
   const { members, transactions } = state;
@@ -478,7 +478,20 @@ export default function EditTransactionModal({ tx, onClose }) {
             )}
           </div>
 
-
+          {/* ── 공연 정산 지출 연결 (출금 거래만) ── */}
+          {onLinkExpenses && tx.type !== 'income' && (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <label style={{ margin: 0 }}>🎭 공연 지출 연결</label>
+                <button type="button" onClick={onLinkExpenses}
+                  style={{ fontSize: 12, fontWeight: 700, borderRadius: 6, padding: '5px 10px', cursor: 'pointer', whiteSpace: 'nowrap',
+                    ...(expenseLinkCount ? { color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0' } : { color: '#475569', background: '#f8fafc', border: '1px solid #cbd5e1' }) }}>
+                  {expenseLinkCount ? `${expenseLinkCount}건 연결됨 · 변경` : '연결할 지출 선택'}
+                </button>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--slate-500)', marginTop: 4 }}>공연 정산에 기록한 지출과 이 출금을 연결합니다. 누르면 이 창은 닫히고(수정 중인 내용은 저장되지 않음) 지출 선택 창이 열립니다.</div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
             <button type="button" className="btn-secondary" style={{ flex: 1, color: 'var(--red-500)', borderColor: 'var(--red-200)' }} onClick={handleDelete}>삭제</button>
