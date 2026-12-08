@@ -569,7 +569,7 @@ export default function TransactionPage() {
       {editingTx && (
         <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)}
           expenseLinkCount={expenseLinkCount.get(editingTx.id) || 0}
-          onLinkExpenses={() => { setLinkingTx(editingTx); setEditingTx(null); }} />
+          onLinkExpenses={() => setLinkingTx(editingTx)} />
       )}
       {linkingTx && (
         <TxExpenseLinkModal tx={linkingTx} shows={shows} transactions={transactions} onClose={() => setLinkingTx(null)}

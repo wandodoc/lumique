@@ -502,7 +502,7 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                   {expenseLinkCount ? `${expenseLinkCount}건 연결됨 · 내역 보기` : '연결할 지출 선택'}
                 </button>
               </div>
-              <div style={{ fontSize: 11, color: 'var(--slate-500)', marginTop: 4 }}>공연 정산에 기록한 지출과 이 출금의 연결 내역·증빙을 봅니다. 누르면 이 창은 닫힙니다(수정 중인 내용은 저장되지 않음).</div>
+              <div style={{ fontSize: 11, color: 'var(--slate-500)', marginTop: 4 }}>공연 정산에 기록한 지출과 이 출금의 연결 내역·증빙을 봅니다.</div>
             </div>
           )}
 
