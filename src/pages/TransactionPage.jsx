@@ -534,9 +534,24 @@ export default function TransactionPage() {
                     : tx.part}
                 </span>
               </div>
-              <div className={`td-amount ${tx.linkedTxId ? 'diagonal-strike' : (tx.type === 'income' ? 'text-green' : 'text-red')}`}>
-                <strong>{formatKRW(tx.amount)}</strong>
-              </div>
+              {(() => {
+                // 금액이 다른 거래끼리 상계한 경우(200만 원 출금 − 20만 원 입금), 큰 쪽은 지우지 않고 남은 실제 금액을 보여 준다.
+                const partner = tx.linkedTxId ? transactions.find(x => x.id === tx.linkedTxId) : null;
+                const partial = partner && partner.type !== tx.type && Number(tx.amount) > Number(partner.amount);
+                if (partial) {
+                  return (
+                    <div className={`td-amount ${tx.type === 'income' ? 'text-green' : 'text-red'}`}>
+                      <strong>{formatKRW(tx.amount - partner.amount)}</strong>
+                      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--slate-400)', textDecoration: 'line-through' }}>{formatKRW(tx.amount)}</div>
+                    </div>
+                  );
+                }
+                return (
+                  <div className={`td-amount ${tx.linkedTxId ? 'diagonal-strike' : (tx.type === 'income' ? 'text-green' : 'text-red')}`}>
+                    <strong>{formatKRW(tx.amount)}</strong>
+                  </div>
+                );
+              })()}
             </div>
           ))}
         </div>

@@ -66,10 +66,17 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
   };
 
   // 상계 후보
-  const linkedCandidates = useMemo(() => transactions.filter(t =>
-    t.id !== tx?.id && t.amount === tx?.amount && t.type !== tx?.type &&
-    !isAlreadyLinked(t, tx?.id)
-  ), [transactions, tx]);
+  // 금액이 달라도 상계할 수 있다 (예: 200만 원 출금 후 20만 원을 다시 입금 → 실제 출금 180만 원).
+  // 금액이 같은 거래 → 거래자명이 같은 거래 → 날짜가 가까운 거래 순으로 보여 준다.
+  const linkedCandidates = useMemo(() => {
+    if (!tx) return [];
+    const baseTime = Date.parse(String(tx.datetime || '').slice(0, 10)) || 0;
+    const gap = (t) => Math.abs((Date.parse(String(t.datetime || '').slice(0, 10)) || 0) - baseTime);
+    const sameName = (t) => String(t.description || '').trim() === String(tx.description || '').trim();
+    return transactions
+      .filter(t => t.id !== tx.id && t.type !== tx.type && !isAlreadyLinked(t, tx.id))
+      .sort((a, b) => (Number(b.amount === tx.amount) - Number(a.amount === tx.amount)) || (Number(sameName(b)) - Number(sameName(a))) || (gap(a) - gap(b)));
+  }, [transactions, tx]);
 
   const filteredCandidates = useMemo(() => {
     if (!linkSearch) return linkedCandidates;
@@ -430,7 +437,7 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
               <button type="button"
                 style={{ fontSize: 12, color: 'var(--blue-500)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
                 onClick={() => setShowLinkPanel(!showLinkPanel)}>
-                {showLinkPanel ? '닫기' : `후보 ${linkedCandidates.length}건 조회`}
+                {showLinkPanel ? '닫기' : (linkedTx ? '다른 거래로 변경' : '상계할 거래 선택')}
               </button>
             </div>
 
@@ -447,6 +454,12 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                   <button type="button" style={{ color: 'var(--red-400)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, padding: 0 }}
                     onClick={() => setFormData({ ...formData, linkedTxId: '' })}>연결 해제</button>
                 </div>
+                {linkedTx.amount !== tx.amount && (
+                  <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed #fed7aa', fontSize: 12, fontWeight: 700, color: '#9a3412' }}>
+                    상계 후 실제 {(tx.amount >= linkedTx.amount ? tx.type : linkedTx.type) === 'income' ? '입금' : '출금'}: {formatKRW(Math.abs(tx.amount - linkedTx.amount))}
+                    <span style={{ fontWeight: 500, color: 'var(--slate-500)' }}> ({formatKRW(Math.max(tx.amount, linkedTx.amount))} − {formatKRW(Math.min(tx.amount, linkedTx.amount))})</span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -459,7 +472,7 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                 </div>
                 <div style={{ maxHeight: 180, overflowY: 'auto' }}>
                   {filteredCandidates.length === 0 ? (
-                    <div style={{ padding: 20, textAlign: 'center', color: 'var(--slate-400)', fontSize: 13 }}>금액이 동일한 반대 거래가 없습니다</div>
+                    <div style={{ padding: 20, textAlign: 'center', color: 'var(--slate-400)', fontSize: 13 }}>상계할 수 있는 반대 유형 거래가 없습니다</div>
                   ) : filteredCandidates.map(t => (
                     <div key={t.id}
                       onClick={() => { setFormData({ ...formData, linkedTxId: t.id }); setShowLinkPanel(false); }}
@@ -486,10 +499,10 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                 <button type="button" onClick={onLinkExpenses}
                   style={{ fontSize: 12, fontWeight: 700, borderRadius: 6, padding: '5px 10px', cursor: 'pointer', whiteSpace: 'nowrap',
                     ...(expenseLinkCount ? { color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0' } : { color: '#475569', background: '#f8fafc', border: '1px solid #cbd5e1' }) }}>
-                  {expenseLinkCount ? `${expenseLinkCount}건 연결됨 · 변경` : '연결할 지출 선택'}
+                  {expenseLinkCount ? `${expenseLinkCount}건 연결됨 · 내역 보기` : '연결할 지출 선택'}
                 </button>
               </div>
-              <div style={{ fontSize: 11, color: 'var(--slate-500)', marginTop: 4 }}>공연 정산에 기록한 지출과 이 출금을 연결합니다. 누르면 이 창은 닫히고(수정 중인 내용은 저장되지 않음) 지출 선택 창이 열립니다.</div>
+              <div style={{ fontSize: 11, color: 'var(--slate-500)', marginTop: 4 }}>공연 정산에 기록한 지출과 이 출금의 연결 내역·증빙을 봅니다. 누르면 이 창은 닫힙니다(수정 중인 내용은 저장되지 않음).</div>
             </div>
           )}
 
