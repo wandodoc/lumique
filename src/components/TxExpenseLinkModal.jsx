@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { firebaseStorage } from '../utils/firebaseStorage';
 import { netAmountOf } from '../utils/calculations';
+import ImageFullView from './ImageFullView';
 
 // 입출금 거래 1건과 공연 정산 지출(여러 건 가능)의 연결 창.
 // 연결된 지출이 있으면 먼저 그 내역(+증빙)만 보여 주고, "편집"을 눌러야 체크 화면으로 바뀐다.
@@ -48,6 +49,7 @@ export default function TxExpenseLinkModal({ tx, shows, transactions = [], onClo
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState(null); // 증빙 보기 { title, loading, images, index }
+  const [fullImage, setFullImage] = useState(null); // 전체 보기로 띄운 사진
 
   const q = query.replace(/\s+/g, '').toLowerCase();
   const digits = q.replace(/[^0-9]/g, '');
@@ -176,6 +178,7 @@ export default function TxExpenseLinkModal({ tx, shows, transactions = [], onClo
         )}
       </div>
 
+      {fullImage && <ImageFullView src={fullImage} onClose={() => setFullImage(null)} />}
       {receipt && (
         <div onClick={e => { e.stopPropagation(); setReceipt(null); }} style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(15, 23, 42, .7)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 14, maxWidth: 'min(92vw, 560px)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', gap: 10, overflow: 'auto' }}>
@@ -187,7 +190,8 @@ export default function TxExpenseLinkModal({ tx, shows, transactions = [], onClo
               <div style={{ padding: 30, textAlign: 'center', color: '#64748b', fontSize: 13 }}>불러오는 중…<div className="loading-hint" style={{ marginTop: 8 }}>로딩이 오래 걸리면 새로고침해 주세요.</div></div>
             ) : receipt.images.length > 0 ? (
               <>
-                <img src={receipt.images[receipt.index]?.image} alt={`지출 증빙 ${receipt.index + 1}`} style={{ maxWidth: '100%', maxHeight: '64vh', objectFit: 'contain', borderRadius: 8 }} />
+                <img src={receipt.images[receipt.index]?.image} alt={`지출 증빙 ${receipt.index + 1}`} title="눌러서 전체 보기" onClick={() => setFullImage(receipt.images[receipt.index]?.image)} style={{ maxWidth: '100%', maxHeight: '64vh', objectFit: 'contain', borderRadius: 8, cursor: 'zoom-in' }} />
+                <button type="button" onClick={() => setFullImage(receipt.images[receipt.index]?.image)} style={{ alignSelf: 'flex-start', padding: '6px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}>⛶ 전체 보기</button>
                 {receipt.images.length > 1 && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     {receipt.images.map((item, index) => (

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { firebaseStorage } from '../utils/firebaseStorage';
 import { netAmountOf } from '../utils/calculations';
+import ImageFullView from './ImageFullView';
 
 // 공연 정산표: 수입(티켓 판매·부원 관람분·공연 부원 회비·후원금)과 지출(항목별 묶음)을 한 표로 본다.
 // 설정·지출·항목 목록은 공연 레코드의 settlement 필드, 후원금은 기존 extraDonationList에 저장한다.
@@ -126,6 +127,7 @@ export default function ShowSettlementCard({
   const receiptInputRef = useRef(null);
   const [receiptTarget, setReceiptTarget] = useState(null); // 증빙을 첨부할 대상 { expenseId, key, extraIds }
   const [txPicker, setTxPicker] = useState(null); // 입출금 장부 거래 연결 창 { expenseId, label, query, tx(고른 거래), ids(함께 묶을 지출 id) }
+  const [fullImage, setFullImage] = useState(null); // 전체 보기로 띄운 증빙 사진
   const [attachDraft, setAttachDraft] = useState(null); // 첨부 전 "함께 묶을 지출" 선택 창 { expenseId, key, label, extraIds }
   const [receiptView, setReceiptView] = useState(null); // { id(지출), key(증빙 문서), label, loading, images, activeIndex }
 
@@ -960,6 +962,7 @@ export default function ShowSettlementCard({
           </div>
         );
       })()}
+      {fullImage && <ImageFullView src={fullImage} onClose={() => setFullImage(null)} />}
       {receiptView && (
         <div onClick={() => setReceiptView(null)} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(15, 23, 42, .55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div onClick={event => event.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 14, maxWidth: 'min(92vw, 560px)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: 10, overflow: 'auto' }}>
@@ -983,7 +986,8 @@ export default function ShowSettlementCard({
               <div style={{ padding: 30, textAlign: 'center', color: '#64748b', fontSize: 13 }}>불러오는 중…<div className="loading-hint" style={{ marginTop: 8 }}>로딩이 오래 걸리면 새로고침해 주세요.</div></div>
             ) : receiptView.images.length > 0 ? (
               <>
-                <img src={receiptView.images[receiptView.activeIndex]?.image} alt={`지출 증빙 ${receiptView.activeIndex + 1}`} style={{ maxWidth: '100%', maxHeight: '58vh', objectFit: 'contain', borderRadius: 8 }} />
+                <img src={receiptView.images[receiptView.activeIndex]?.image} alt={`지출 증빙 ${receiptView.activeIndex + 1}`} title="눌러서 전체 보기" onClick={() => setFullImage(receiptView.images[receiptView.activeIndex]?.image)} style={{ maxWidth: '100%', maxHeight: '58vh', objectFit: 'contain', borderRadius: 8, cursor: 'zoom-in' }} />
+                <button type="button" onClick={() => setFullImage(receiptView.images[receiptView.activeIndex]?.image)} style={{ alignSelf: 'flex-start', padding: '6px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}>⛶ 전체 보기</button>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   {receiptView.images.map((item, index) => (
                     <button key={`${item.name}-${index}`} type="button" aria-label={`증빙 사진 ${index + 1} 보기`} onClick={() => setReceiptView(prev => ({ ...prev, activeIndex: index }))}
