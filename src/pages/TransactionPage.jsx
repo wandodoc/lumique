@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
-import { formatKRW, isRefundTx, normalizeCategory } from '../utils/calculations';
+import { formatKRW, isRefundTx, normalizeCategory, buildOffsetGroups } from '../utils/calculations';
 import { INCOME_CATEGORIES, EXPENSE_CATEGORIES, CATEGORY_ICONS } from '../data/constants';
 import ExcelImportModal from '../components/ExcelImportModal';
 import EditTransactionModal from '../components/EditTransactionModal';
@@ -25,20 +25,8 @@ export default function TransactionPage() {
   const [unclassifiedOnly, setUnclassifiedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingTx, setEditingTx] = useState(null);
-  // 거래 id → 그 거래를 상계하는 반대 유형 거래들의 합계 (여러 건 상계 가능)
-  const offsetByTx = useMemo(() => {
-    const byId = new Map(transactions.map(x => [x.id, x]));
-    const map = new Map();
-    transactions.forEach(x => {
-      const target = x.linkedTxId ? byId.get(x.linkedTxId) : null;
-      if (!target || target.type === x.type) return;
-      // 서로를 가리키는 한 쌍은 작은 쪽이 큰 쪽을 깎는다. 여러 건이 한 거래를 가리키면 모두 더한다.
-      const mutual = target.linkedTxId === x.id;
-      if (mutual && Number(x.amount) > Number(target.amount)) return;
-      map.set(target.id, (map.get(target.id) || 0) + (Number(x.amount) || 0));
-    });
-    return map;
-  }, [transactions]);
+  // 상계로 이어진 거래 묶음 (거래 id → 묶음). 묶음의 남은 금액은 대표 거래 한 줄에만 보여 준다.
+  const offsetGroups = useMemo(() => buildOffsetGroups(transactions), [transactions]);
   const [linkingTx, setLinkingTx] = useState(null); // 공연 정산 지출과 연결할 거래
   // 거래 id → 연결된 공연 정산 지출 건수
   const expenseLinkCount = useMemo(() => {
@@ -550,18 +538,18 @@ export default function TransactionPage() {
               </div>
               {(() => {
                 // 금액이 다른 거래끼리 상계한 경우(200만 원 출금 − 20만 원 입금), 큰 쪽은 지우지 않고 남은 실제 금액을 보여 준다.
-                const offset = offsetByTx.get(tx.id) || 0;
-                const partial = offset > 0 && Number(tx.amount) > offset;
-                if (partial) {
+                const group = offsetGroups.get(tx.id);
+                const remaining = group && group.repId === tx.id ? Math.abs(group.net) : 0;
+                if (remaining > 0) {
                   return (
                     <div className={`td-amount ${tx.type === 'income' ? 'text-green' : 'text-red'}`}>
-                      <strong>{formatKRW(tx.amount - offset)}</strong>
-                      <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--slate-400)', textDecoration: 'line-through' }}>{formatKRW(tx.amount)}</div>
+                      <strong>{formatKRW(remaining)}</strong>
+                      {remaining !== Number(tx.amount) && <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--slate-400)', textDecoration: 'line-through' }}>{formatKRW(tx.amount)}</div>}
                     </div>
                   );
                 }
                 return (
-                  <div className={`td-amount ${tx.linkedTxId ? 'diagonal-strike' : (tx.type === 'income' ? 'text-green' : 'text-red')}`}>
+                  <div className={`td-amount ${(tx.linkedTxId || group) ? 'diagonal-strike' : (tx.type === 'income' ? 'text-green' : 'text-red')}`}>
                     <strong>{formatKRW(tx.amount)}</strong>
                   </div>
                 );

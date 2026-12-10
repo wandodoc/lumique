@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
-import { formatKRW, normalizeCategory } from '../utils/calculations';
+import { formatKRW, normalizeCategory, buildOffsetGroups, offsetNeighborIds } from '../utils/calculations';
 
 import { INCOME_CATEGORIES, EXPENSE_CATEGORIES } from '../data/constants';
 const PARTS = ['VOIX', 'DANCE', 'SESSION', '공통'];
@@ -33,15 +33,10 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
   const [showSplit, setShowSplit] = useState(false);
   const [showLinkPanel, setShowLinkPanel] = useState(false);
   const [linkSearch, setLinkSearch] = useState('');
-  // 상계 거래는 여러 건을 묶을 수 있다 (예: 200만 원 출금 − 입금 20만 원 − 입금 5만 원).
-  // 상대 거래들은 각자 linkedTxId로 이 거래를 가리키고, 이 거래의 linkedTxId에는 그중 첫 번째를 적어 둔다(기존 데이터와 호환).
-  const partnerIdsOf = (target, list) => {
-    if (!target) return [];
-    const ids = [];
-    if (target.linkedTxId && list.some(x => x.id === target.linkedTxId)) ids.push(target.linkedTxId);
-    list.forEach(x => { if (x.id !== target.id && x.linkedTxId === target.id && x.type !== target.type && !ids.includes(x.id)) ids.push(x.id); });
-    return ids;
-  };
+  // 상계 거래는 여러 건을 묶을 수 있고, 이미 상계된 거래의 남은 잔액과도 묶을 수 있다.
+  // 저장 형태: 상대 거래가 다른 곳에 묶여 있지 않으면 그쪽 linkedTxId가 이 거래를 가리키고,
+  // 이미 다른 묶음에 속한 상대는 건드리지 않고 이 거래 쪽(linkedTxId / linkedTxIds)에만 연결을 적는다.
+  const partnerIdsOf = (target, list) => offsetNeighborIds(target, list);
   const [linkedIds, setLinkedIds] = useState(() => partnerIdsOf(tx, transactions));
   const [initialLinkedIds] = useState(() => partnerIdsOf(tx, transactions));
 
@@ -76,18 +71,47 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
     return false;
   };
 
-  // 상계 후보
-  // 금액이 달라도 상계할 수 있다 (예: 200만 원 출금 후 20만 원을 다시 입금 → 실제 출금 180만 원).
-  // 금액이 같은 거래 → 거래자명이 같은 거래 → 날짜가 가까운 거래 순으로 보여 준다.
+  // 지금 저장돼 있는 묶음 (이 거래의 연결을 뺀 상태) — 후보의 "남은 잔액" 계산용
+  const groupsWithoutThis = useMemo(() => {
+    if (!tx) return new Map();
+    const stripped = transactions.map(x => {
+      if (x.id === tx.id) return { ...x, linkedTxId: '', linkedTxIds: [] };
+      const ids = Array.isArray(x.linkedTxIds) ? x.linkedTxIds.filter(id => id !== tx.id) : [];
+      return { ...x, linkedTxId: x.linkedTxId === tx.id ? '' : x.linkedTxId, linkedTxIds: ids };
+    });
+    return buildOffsetGroups(stripped);
+  }, [transactions, tx]);
+  // 후보가 상계에 내놓을 수 있는 금액: 묶음이 없으면 전액, 묶음이 있으면 그 묶음에 남은 잔액(같은 방향일 때만).
+  const availableOf = (t) => {
+    const group = groupsWithoutThis.get(t.id);
+    if (!group) return Number(t.amount) || 0;
+    const sameSide = (group.net > 0 ? 'income' : 'expense') === (t.type === 'income' ? 'income' : 'expense');
+    return group.net !== 0 && sameSide ? Math.abs(group.net) : 0;
+  };
+
+  // 상계 후보: 금액이 달라도, 이미 상계된 거래라도 잔액이 남아 있으면 고를 수 있다.
+  // 금액(남은 잔액)이 같은 거래 → 거래자명이 같은 거래 → 날짜가 가까운 거래 순으로 보여 준다.
   const linkedCandidates = useMemo(() => {
     if (!tx) return [];
     const baseTime = Date.parse(String(tx.datetime || '').slice(0, 10)) || 0;
     const gap = (t) => Math.abs((Date.parse(String(t.datetime || '').slice(0, 10)) || 0) - baseTime);
     const sameName = (t) => String(t.description || '').trim() === String(tx.description || '').trim();
+    const seenGroups = new Set();
     return transactions
-      .filter(t => t.id !== tx.id && t.type !== tx.type && !isAlreadyLinked(t, tx.id))
-      .sort((a, b) => (Number(b.amount === tx.amount) - Number(a.amount === tx.amount)) || (Number(sameName(b)) - Number(sameName(a))) || (gap(a) - gap(b)));
-  }, [transactions, tx]);
+      .filter(t => t.id !== tx.id && t.type !== tx.type)
+      .filter(t => !(t.splitItems && t.splitItems.some(it => it.linkedTxId && it.linkedTxId !== tx.id)))
+      .filter(t => initialLinkedIds.includes(t.id) || availableOf(t) > 0)
+      // 한 묶음에서는 대표 거래 하나만 후보로 보여 준다 (같은 잔액이 여러 줄로 나오지 않게)
+      .filter(t => {
+        if (initialLinkedIds.includes(t.id)) return true;
+        const group = groupsWithoutThis.get(t.id);
+        if (!group) return true;
+        if (group.repId !== t.id || seenGroups.has(group)) return false;
+        seenGroups.add(group);
+        return true;
+      })
+      .sort((a, b) => (Number(availableOf(b) === tx.amount) - Number(availableOf(a) === tx.amount)) || (Number(sameName(b)) - Number(sameName(a))) || (gap(a) - gap(b)));
+  }, [transactions, tx, groupsWithoutThis]);
 
   const filteredCandidates = useMemo(() => {
     if (!linkSearch) return linkedCandidates;
@@ -152,7 +176,16 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
     () => linkedIds.map(id => transactions.find(x => x.id === id)).filter(Boolean),
     [linkedIds, transactions]
   );
-  const offsetTotal = linkedTxs.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+  // 지금 고른 상대들과 묶었을 때 이 묶음에 남는 금액 (+면 입금, −면 출금이 남는다)
+  const previewNet = useMemo(() => {
+    if (!tx || linkedIds.length === 0) return null;
+    const simulated = transactions.map(x => {
+      if (x.id === tx.id) return { ...x, linkedTxId: '', linkedTxIds: linkedIds };
+      const ids = Array.isArray(x.linkedTxIds) ? x.linkedTxIds.filter(id => id !== tx.id) : [];
+      return { ...x, linkedTxId: x.linkedTxId === tx.id ? '' : x.linkedTxId, linkedTxIds: ids };
+    });
+    return buildOffsetGroups(simulated).get(tx.id)?.net ?? null;
+  }, [transactions, tx, linkedIds]);
   const toggleLinked = (id) => setLinkedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
 
   const handleSubmit = (e) => {
@@ -165,11 +198,15 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
     }
 
     runWithAdmin(() => {
+      // 상대가 다른 거래를 주 연결로 갖고 있지 않으면 그쪽에서 이 거래를 가리키게 할 수 있다.
+      const canPointBack = (id) => { const p = transactions.find(x => x.id === id); return Boolean(p) && (!p.linkedTxId || p.linkedTxId === tx.id); };
       const normalizedCategory = normalizeCategory(formData.category, tx.type);
       const updated = {
         ...tx,
         ...formData,
-        linkedTxId: linkedIds[0] || '',
+        // 주 연결: 다른 묶음에 속하지 않은(서로 가리킬 수 있는) 상대를 우선하고, 없으면 첫 상대.
+        linkedTxId: linkedIds.find(id => canPointBack(id)) || linkedIds[0] || '',
+        linkedTxIds: [],
         category: normalizedCategory,
         amount: tx.amount, // 금액은 원본 유지
         splitItems: showSplit 
@@ -184,12 +221,17 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
       const newLinkedIds = new Set(updated.splitItems.map(it => it.linkedTxId).filter(Boolean));
       const oldLinkedIds = new Set((tx.splitItems || []).map(it => it.linkedTxId).filter(Boolean));
 
+      // 이미 다른 묶음에 속한 상대는 그쪽 데이터를 바꾸지 않고 이 거래의 추가 연결(linkedTxIds)에만 적는다.
+      updated.linkedTxIds = linkedIds.filter(id => id !== updated.linkedTxId && !canPointBack(id));
       linkedIds.forEach(id => newLinkedIds.add(id));
       initialLinkedIds.forEach(id => oldLinkedIds.add(id));
       if (tx.linkedTxId) oldLinkedIds.add(tx.linkedTxId);
 
       const batchUpdates = [];
       transactions.forEach(t => {
+        if (linkedIds.includes(t.id) && !canPointBack(t.id)) {
+          return; // 다른 묶음의 거래: 그대로 둔다
+        }
         if (newLinkedIds.has(t.id)) {
           const matchingSplit = updated.splitItems.find(it => it.linkedTxId === t.id);
           const newCategory = matchingSplit ? matchingSplit.category : (linkedIds.includes(t.id) ? updated.category : t.category);
@@ -199,8 +241,9 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
             batchUpdates.push({ id: t.id, linkedTxId: tx.id, category: newCategory, note: linkMemo });
           }
         } else if (oldLinkedIds.has(t.id)) {
-          if (t.linkedTxId === tx.id) {
-            batchUpdates.push({ id: t.id, linkedTxId: '' });
+          const extra = Array.isArray(t.linkedTxIds) && t.linkedTxIds.includes(tx.id);
+          if (t.linkedTxId === tx.id || extra) {
+            batchUpdates.push({ id: t.id, ...(t.linkedTxId === tx.id ? { linkedTxId: '' } : {}), ...(extra ? { linkedTxIds: t.linkedTxIds.filter(id => id !== tx.id) } : {}) });
           }
         }
       });
@@ -470,10 +513,9 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                     </span>
                   </div>
                 ))}
-                {offsetTotal !== tx.amount && (
+                {previewNet !== null && (
                   <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed #fed7aa', fontSize: 12, fontWeight: 700, color: '#9a3412' }}>
-                    상계 후 실제 {(tx.amount >= offsetTotal ? tx.type : linkedTxs[0].type) === 'income' ? '입금' : '출금'}: {formatKRW(Math.abs(tx.amount - offsetTotal))}
-                    <span style={{ fontWeight: 500, color: 'var(--slate-500)' }}> ({formatKRW(tx.amount)} − 상계 {formatKRW(offsetTotal)})</span>
+                    {previewNet === 0 ? '상계 후 남는 금액 없음 (전액 상계)' : `상계 후 남는 ${previewNet > 0 ? '입금' : '출금'}: ${formatKRW(Math.abs(previewNet))}`}
                   </div>
                 )}
               </div>
@@ -491,6 +533,8 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                     <div style={{ padding: 20, textAlign: 'center', color: 'var(--slate-400)', fontSize: 13 }}>상계할 수 있는 반대 유형 거래가 없습니다</div>
                   ) : filteredCandidates.map(t => {
                     const checked = linkedIds.includes(t.id);
+                    const available = availableOf(t);
+                    const partlyUsed = Boolean(groupsWithoutThis.get(t.id)) && available !== Number(t.amount);
                     return (
                       // 이 창의 label·input에는 폼 공통 스타일(세로 배치·전체 폭)이 걸려 있어 div와 고정 크기 체크박스를 쓴다.
                       <div key={t.id} role="checkbox" aria-checked={checked} tabIndex={0}
@@ -500,7 +544,10 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                         <input type="checkbox" checked={checked} readOnly tabIndex={-1} style={{ width: 16, height: 16, flex: '0 0 16px', margin: 0, padding: 0, pointerEvents: 'none' }} />
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.description}</span>
-                          <span style={{ display: 'block', fontSize: 11, color: 'var(--slate-400)' }}>{t.datetime?.slice(0, 10)}</span>
+                          <span style={{ display: 'block', fontSize: 11, color: 'var(--slate-400)' }}>
+                            {t.datetime?.slice(0, 10)}
+                            {partlyUsed && <span style={{ color: '#b45309', fontWeight: 700 }}> · 이미 상계됨 · 남은 잔액 {formatKRW(available)}</span>}
+                          </span>
                         </span>
                         <strong style={{ color: t.type === 'income' ? '#16a34a' : 'var(--red-500)', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}>
                           {t.type === 'income' ? '+' : '-'}{formatKRW(t.amount)}

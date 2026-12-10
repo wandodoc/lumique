@@ -14,23 +14,68 @@ export function isRefundTx(tx, allTransactionsMap) {
 }
 
 /**
- * 상계 거래(예: 200만 원을 한 번에 출금한 뒤 20만 원을 다시 입금)를 반영한 실제 금액.
- * 이 거래와 "상계 거래 연결"로 묶인 반대 유형 거래의 금액을 뺀다.
+ * 상계 묶음: 서로 상계로 이어진 거래들(직접·간접)을 한 묶음으로 본다.
+ * 연결 정보는 거래의 linkedTxId(주 연결 1건)와 linkedTxIds(추가 연결 여러 건)에 들어 있고, 방향과 상관없이 이어진 것으로 친다.
+ * 예) 입금 85만 − 출금 75만 = 잔액 +10만 → 그 잔액을 다른 출금 10만과 다시 묶을 수 있다.
+ * 반환: Map(거래 id → { ids, income, expense, net(입금 − 출금), repId })
+ *   repId: 묶음의 남은 금액을 대표로 보여 줄 거래 (남은 쪽 유형 중 금액이 가장 큰 거래). 남은 금액이 0이면 null.
+ */
+export function offsetNeighborIds(tx, transactions) {
+  if (!tx) return [];
+  const exists = new Set((transactions || []).map(x => x.id));
+  const ids = [];
+  const add = (id) => { if (id && id !== tx.id && exists.has(id) && !ids.includes(id)) ids.push(id); };
+  add(tx.linkedTxId);
+  (Array.isArray(tx.linkedTxIds) ? tx.linkedTxIds : []).forEach(add);
+  (transactions || []).forEach(x => {
+    if (x.linkedTxId === tx.id || (Array.isArray(x.linkedTxIds) && x.linkedTxIds.includes(tx.id))) add(x.id);
+  });
+  return ids;
+}
+
+export function buildOffsetGroups(transactions) {
+  const list = transactions || [];
+  const byId = new Map(list.map(x => [x.id, x]));
+  const parent = new Map();
+  const find = (id) => { let r = id; while (parent.get(r) !== r) r = parent.get(r); parent.set(id, r); return r; };
+  const union = (a, b) => { const ra = find(a); const rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+  list.forEach(x => parent.set(x.id, x.id));
+  list.forEach(x => {
+    [x.linkedTxId, ...(Array.isArray(x.linkedTxIds) ? x.linkedTxIds : [])].forEach(id => { if (id && id !== x.id && byId.has(id)) union(x.id, id); });
+  });
+  const byRoot = new Map();
+  list.forEach(x => {
+    const root = find(x.id);
+    if (!byRoot.has(root)) byRoot.set(root, { ids: [], income: 0, expense: 0, net: 0, repId: null });
+    const group = byRoot.get(root);
+    group.ids.push(x.id);
+    if (x.type === 'income') group.income += Number(x.amount) || 0; else group.expense += Number(x.amount) || 0;
+  });
+  const groups = new Map();
+  byRoot.forEach(group => {
+    if (group.ids.length < 2) return;
+    group.net = group.income - group.expense;
+    if (group.net !== 0) {
+      const type = group.net > 0 ? 'income' : 'expense';
+      group.repId = group.ids.map(id => byId.get(id)).filter(x => (x.type === 'income' ? 'income' : 'expense') === type)
+        .sort((x, y) => (Number(y.amount) || 0) - (Number(x.amount) || 0))[0]?.id || null;
+    }
+    group.ids.forEach(id => groups.set(id, group));
+  });
+  return groups;
+}
+
+/**
+ * 상계를 반영한 이 거래의 실제 금액. 묶음의 남은 금액은 대표 거래 하나에만 잡는다.
  * 반환: { gross, offset, net }
  */
-export function netAmountOf(tx, transactions) {
+export function netAmountOf(tx, transactions, groups = null) {
   const gross = Number(tx?.amount) || 0;
   if (!tx) return { gross, offset: 0, net: gross };
-  const seen = new Set();
-  let offset = 0;
-  (transactions || []).forEach(other => {
-    if (!other || other.id === tx.id || other.type === tx.type || seen.has(other.id)) return;
-    if (other.linkedTxId === tx.id || tx.linkedTxId === other.id) {
-      seen.add(other.id);
-      offset += Number(other.amount) || 0;
-    }
-  });
-  return { gross, offset, net: Math.max(0, gross - offset) };
+  const group = (groups || buildOffsetGroups(transactions)).get(tx.id);
+  if (!group) return { gross, offset: 0, net: gross };
+  const net = group.repId === tx.id ? Math.abs(group.net) : 0;
+  return { gross, offset: Math.max(0, gross - net), net };
 }
 
 export function sortByPartAndName(arr) {
