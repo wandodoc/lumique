@@ -411,7 +411,7 @@ export default function ShareSummaryModal({ onClose }) {
       });
     }
 
-    txt += `\n🔗 https://lumique-beta.vercel.app/`;
+    // 사이트 링크는 붙이지 않는다: 첫 주소는 예매 안내 화면이고 관리 화면은 로그인해야 열려서, 받은 사람이 눌러도 볼 수 없다.
 
     return txt.trim();
   }, [startDate, endDate, duesSummary, incomeDetails, expenseDetails, targetIncomes, targetExpenses, targetMonthlyBasis]);
