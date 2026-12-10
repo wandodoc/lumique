@@ -492,17 +492,20 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                   ) : filteredCandidates.map(t => {
                     const checked = linkedIds.includes(t.id);
                     return (
-                      <label key={t.id}
-                        style={{ padding: '10px 12px', cursor: 'pointer', display: 'flex', gap: 10, alignItems: 'center', background: checked ? 'var(--blue-50)' : 'transparent', borderBottom: '1px solid var(--slate-100)' }}>
-                        <input type="checkbox" checked={checked} onChange={() => toggleLinked(t.id)} />
+                      // 이 창의 label·input에는 폼 공통 스타일(세로 배치·전체 폭)이 걸려 있어 div와 고정 크기 체크박스를 쓴다.
+                      <div key={t.id} role="checkbox" aria-checked={checked} tabIndex={0}
+                        onClick={() => toggleLinked(t.id)}
+                        onKeyDown={event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); toggleLinked(t.id); } }}
+                        style={{ padding: '9px 12px', cursor: 'pointer', display: 'flex', flexDirection: 'row', gap: 10, alignItems: 'center', background: checked ? 'var(--blue-50)' : 'transparent', borderBottom: '1px solid var(--slate-100)' }}>
+                        <input type="checkbox" checked={checked} readOnly tabIndex={-1} style={{ width: 16, height: 16, flex: '0 0 16px', margin: 0, padding: 0, pointerEvents: 'none' }} />
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.description}</span>
                           <span style={{ display: 'block', fontSize: 11, color: 'var(--slate-400)' }}>{t.datetime?.slice(0, 10)}</span>
                         </span>
-                        <strong style={{ color: t.type === 'income' ? '#16a34a' : 'var(--red-500)', fontSize: 13 }}>
+                        <strong style={{ color: t.type === 'income' ? '#16a34a' : 'var(--red-500)', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}>
                           {t.type === 'income' ? '+' : '-'}{formatKRW(t.amount)}
                         </strong>
-                      </label>
+                      </div>
                     );
                   })}
                 </div>
