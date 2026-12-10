@@ -33,6 +33,17 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
   const [showSplit, setShowSplit] = useState(false);
   const [showLinkPanel, setShowLinkPanel] = useState(false);
   const [linkSearch, setLinkSearch] = useState('');
+  // 상계 거래는 여러 건을 묶을 수 있다 (예: 200만 원 출금 − 입금 20만 원 − 입금 5만 원).
+  // 상대 거래들은 각자 linkedTxId로 이 거래를 가리키고, 이 거래의 linkedTxId에는 그중 첫 번째를 적어 둔다(기존 데이터와 호환).
+  const partnerIdsOf = (target, list) => {
+    if (!target) return [];
+    const ids = [];
+    if (target.linkedTxId && list.some(x => x.id === target.linkedTxId)) ids.push(target.linkedTxId);
+    list.forEach(x => { if (x.id !== target.id && x.linkedTxId === target.id && x.type !== target.type && !ids.includes(x.id)) ids.push(x.id); });
+    return ids;
+  };
+  const [linkedIds, setLinkedIds] = useState(() => partnerIdsOf(tx, transactions));
+  const [initialLinkedIds] = useState(() => partnerIdsOf(tx, transactions));
 
   useEffect(() => {
     if (tx) {
@@ -137,10 +148,12 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
     setSplitItems(newItems);
   };
 
-  const linkedTx = useMemo(() =>
-    formData.linkedTxId ? transactions.find(t => t.id === formData.linkedTxId) : null,
-    [formData.linkedTxId, transactions]
+  const linkedTxs = useMemo(
+    () => linkedIds.map(id => transactions.find(x => x.id === id)).filter(Boolean),
+    [linkedIds, transactions]
   );
+  const offsetTotal = linkedTxs.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+  const toggleLinked = (id) => setLinkedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -156,6 +169,7 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
       const updated = {
         ...tx,
         ...formData,
+        linkedTxId: linkedIds[0] || '',
         category: normalizedCategory,
         amount: tx.amount, // 금액은 원본 유지
         splitItems: showSplit 
@@ -170,14 +184,15 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
       const newLinkedIds = new Set(updated.splitItems.map(it => it.linkedTxId).filter(Boolean));
       const oldLinkedIds = new Set((tx.splitItems || []).map(it => it.linkedTxId).filter(Boolean));
 
-      if (formData.linkedTxId) newLinkedIds.add(formData.linkedTxId);
+      linkedIds.forEach(id => newLinkedIds.add(id));
+      initialLinkedIds.forEach(id => oldLinkedIds.add(id));
       if (tx.linkedTxId) oldLinkedIds.add(tx.linkedTxId);
 
       const batchUpdates = [];
       transactions.forEach(t => {
         if (newLinkedIds.has(t.id)) {
           const matchingSplit = updated.splitItems.find(it => it.linkedTxId === t.id);
-          const newCategory = matchingSplit ? matchingSplit.category : (formData.linkedTxId === t.id ? updated.category : t.category);
+          const newCategory = matchingSplit ? matchingSplit.category : (linkedIds.includes(t.id) ? updated.category : t.category);
           const linkMemo = updated.note ? updated.note : updated.description;
           
           if (t.linkedTxId !== tx.id || t.category !== newCategory || t.note !== linkMemo) {
@@ -430,34 +445,35 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
             )}
           </div>
 
-          {/* ── 상계 연결 ── */}
+          {/* ── 상계 연결 (여러 건 가능) ── */}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <label style={{ margin: 0 }}>🔗 상계 거래 연결</label>
+              <label style={{ margin: 0 }}>🔗 상계 거래 연결{linkedTxs.length > 0 ? ` (${linkedTxs.length}건)` : ''}</label>
               <button type="button"
                 style={{ fontSize: 12, color: 'var(--blue-500)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
                 onClick={() => setShowLinkPanel(!showLinkPanel)}>
-                {showLinkPanel ? '닫기' : (linkedTx ? '다른 거래로 변경' : '상계할 거래 선택')}
+                {showLinkPanel ? '선택 완료' : (linkedTxs.length > 0 ? '상계 거래 추가·변경' : '상계할 거래 선택')}
               </button>
             </div>
 
-            {linkedTx && !showLinkPanel && (
-              <div style={{ padding: '8px 12px', borderRadius: 8, background: '#fff7ed', border: '1px solid #fed7aa', fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>🔗 {linkedTx.description}</span>
-                  <strong style={{ color: linkedTx.type === 'income' ? '#16a34a' : 'var(--red-500)' }}>
-                    {linkedTx.type === 'income' ? '+' : '-'}{formatKRW(linkedTx.amount)}
-                  </strong>
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--slate-500)', marginTop: 2, display: 'flex', justifyContent: 'space-between' }}>
-                  <span>{linkedTx.datetime?.slice(0, 10)}</span>
-                  <button type="button" style={{ color: 'var(--red-400)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, padding: 0 }}
-                    onClick={() => setFormData({ ...formData, linkedTxId: '' })}>연결 해제</button>
-                </div>
-                {linkedTx.amount !== tx.amount && (
+            {linkedTxs.length > 0 && (
+              <div style={{ padding: '8px 12px', borderRadius: 8, background: '#fff7ed', border: '1px solid #fed7aa', fontSize: 13, marginBottom: showLinkPanel ? 8 : 0 }}>
+                {linkedTxs.map(linked => (
+                  <div key={linked.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '3px 0' }}>
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>🔗 {linked.description} <span style={{ fontSize: 11, color: 'var(--slate-500)' }}>{linked.datetime?.slice(0, 10)}</span></span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                      <strong style={{ color: linked.type === 'income' ? '#16a34a' : 'var(--red-500)' }}>
+                        {linked.type === 'income' ? '+' : '-'}{formatKRW(linked.amount)}
+                      </strong>
+                      <button type="button" style={{ color: 'var(--red-400)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, padding: 0 }}
+                        onClick={() => toggleLinked(linked.id)}>해제</button>
+                    </span>
+                  </div>
+                ))}
+                {offsetTotal !== tx.amount && (
                   <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed #fed7aa', fontSize: 12, fontWeight: 700, color: '#9a3412' }}>
-                    상계 후 실제 {(tx.amount >= linkedTx.amount ? tx.type : linkedTx.type) === 'income' ? '입금' : '출금'}: {formatKRW(Math.abs(tx.amount - linkedTx.amount))}
-                    <span style={{ fontWeight: 500, color: 'var(--slate-500)' }}> ({formatKRW(Math.max(tx.amount, linkedTx.amount))} − {formatKRW(Math.min(tx.amount, linkedTx.amount))})</span>
+                    상계 후 실제 {(tx.amount >= offsetTotal ? tx.type : linkedTxs[0].type) === 'income' ? '입금' : '출금'}: {formatKRW(Math.abs(tx.amount - offsetTotal))}
+                    <span style={{ fontWeight: 500, color: 'var(--slate-500)' }}> ({formatKRW(tx.amount)} − 상계 {formatKRW(offsetTotal)})</span>
                   </div>
                 )}
               </div>
@@ -470,22 +486,25 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                     onChange={e => setLinkSearch(e.target.value)}
                     style={{ width: '100%', border: 'none', background: 'transparent', fontSize: 13, outline: 'none' }} />
                 </div>
-                <div style={{ maxHeight: 180, overflowY: 'auto' }}>
+                <div style={{ maxHeight: 200, overflowY: 'auto' }}>
                   {filteredCandidates.length === 0 ? (
                     <div style={{ padding: 20, textAlign: 'center', color: 'var(--slate-400)', fontSize: 13 }}>상계할 수 있는 반대 유형 거래가 없습니다</div>
-                  ) : filteredCandidates.map(t => (
-                    <div key={t.id}
-                      onClick={() => { setFormData({ ...formData, linkedTxId: t.id }); setShowLinkPanel(false); }}
-                      style={{ padding: '10px 12px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: formData.linkedTxId === t.id ? 'var(--blue-50)' : 'transparent', borderBottom: '1px solid var(--slate-100)' }}>
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>{t.description}</div>
-                        <div style={{ fontSize: 11, color: 'var(--slate-400)' }}>{t.datetime?.slice(0, 10)}</div>
-                      </div>
-                      <strong style={{ color: t.type === 'income' ? '#16a34a' : 'var(--red-500)', fontSize: 13 }}>
-                        {t.type === 'income' ? '+' : '-'}{formatKRW(t.amount)}
-                      </strong>
-                    </div>
-                  ))}
+                  ) : filteredCandidates.map(t => {
+                    const checked = linkedIds.includes(t.id);
+                    return (
+                      <label key={t.id}
+                        style={{ padding: '10px 12px', cursor: 'pointer', display: 'flex', gap: 10, alignItems: 'center', background: checked ? 'var(--blue-50)' : 'transparent', borderBottom: '1px solid var(--slate-100)' }}>
+                        <input type="checkbox" checked={checked} onChange={() => toggleLinked(t.id)} />
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.description}</span>
+                          <span style={{ display: 'block', fontSize: 11, color: 'var(--slate-400)' }}>{t.datetime?.slice(0, 10)}</span>
+                        </span>
+                        <strong style={{ color: t.type === 'income' ? '#16a34a' : 'var(--red-500)', fontSize: 13 }}>
+                          {t.type === 'income' ? '+' : '-'}{formatKRW(t.amount)}
+                        </strong>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
             )}

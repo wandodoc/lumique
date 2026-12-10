@@ -25,6 +25,20 @@ export default function TransactionPage() {
   const [unclassifiedOnly, setUnclassifiedOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingTx, setEditingTx] = useState(null);
+  // 거래 id → 그 거래를 상계하는 반대 유형 거래들의 합계 (여러 건 상계 가능)
+  const offsetByTx = useMemo(() => {
+    const byId = new Map(transactions.map(x => [x.id, x]));
+    const map = new Map();
+    transactions.forEach(x => {
+      const target = x.linkedTxId ? byId.get(x.linkedTxId) : null;
+      if (!target || target.type === x.type) return;
+      // 서로를 가리키는 한 쌍은 작은 쪽이 큰 쪽을 깎는다. 여러 건이 한 거래를 가리키면 모두 더한다.
+      const mutual = target.linkedTxId === x.id;
+      if (mutual && Number(x.amount) > Number(target.amount)) return;
+      map.set(target.id, (map.get(target.id) || 0) + (Number(x.amount) || 0));
+    });
+    return map;
+  }, [transactions]);
   const [linkingTx, setLinkingTx] = useState(null); // 공연 정산 지출과 연결할 거래
   // 거래 id → 연결된 공연 정산 지출 건수
   const expenseLinkCount = useMemo(() => {
@@ -536,12 +550,12 @@ export default function TransactionPage() {
               </div>
               {(() => {
                 // 금액이 다른 거래끼리 상계한 경우(200만 원 출금 − 20만 원 입금), 큰 쪽은 지우지 않고 남은 실제 금액을 보여 준다.
-                const partner = tx.linkedTxId ? transactions.find(x => x.id === tx.linkedTxId) : null;
-                const partial = partner && partner.type !== tx.type && Number(tx.amount) > Number(partner.amount);
+                const offset = offsetByTx.get(tx.id) || 0;
+                const partial = offset > 0 && Number(tx.amount) > offset;
                 if (partial) {
                   return (
                     <div className={`td-amount ${tx.type === 'income' ? 'text-green' : 'text-red'}`}>
-                      <strong>{formatKRW(tx.amount - partner.amount)}</strong>
+                      <strong>{formatKRW(tx.amount - offset)}</strong>
                       <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--slate-400)', textDecoration: 'line-through' }}>{formatKRW(tx.amount)}</div>
                     </div>
                   );
