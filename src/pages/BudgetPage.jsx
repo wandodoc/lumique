@@ -45,6 +45,62 @@ const normalizeBudget = (data) => ({
   income: (Array.isArray(data?.income) ? data.income : []).map(l => ({ id: l.id || newId(), category: String(l.category || ''), item: String(l.item || ''), amount: Number(l.amount) || 0, note: String(l.note || '') })),
   expense: (Array.isArray(data?.expense) ? data.expense : []).map(l => ({ id: l.id || newId(), category: String(l.category || ''), item: String(l.item || ''), amount: Number(l.amount) || 0, note: String(l.note || '') })),
 });
+// 비고에 적은 산식에서 숫자와 연산 기호만 뽑아 계산한다. 예) "공연 2회 × 회당 관객 100명 × 5,000원" → 1,000,000
+// 숫자가 2개 이상이고 그 사이가 모두 연산 기호로 이어져 있을 때만 결과를 낸다(아니면 null).
+const UNIT = { '억': 100000000, '만': 10000, '천': 1000 };
+const OPS = { '×': '*', 'x': '*', 'X': '*', '*': '*', '＊': '*', '÷': '/', '/': '/', '+': '+', '＋': '+', '-': '-', '−': '-', '–': '-' };
+const evaluateNote = (text) => {
+  const src = String(text || '');
+  const tokens = [];
+  const re = /(\d[\d,]*(?:\.\d+)?)\s*(억|만|천)?|([×xX*＊÷/+＋\-−–()])/g;
+  let m;
+  while ((m = re.exec(src))) {
+    if (m[1] !== undefined) tokens.push({ num: Number(m[1].replace(/,/g, '')) * (UNIT[m[2]] || 1) });
+    else if (m[3] === '(' || m[3] === ')') tokens.push({ paren: m[3] });
+    else tokens.push({ op: OPS[m[3]] });
+  }
+  // 숫자 사이에 있지 않은 기호(문장 속 하이픈, 단어 속 x 등)는 버린다.
+  const cleaned = [];
+  tokens.forEach((tk, i) => {
+    if (!tk.op) { cleaned.push(tk); return; }
+    const prev = cleaned[cleaned.length - 1];
+    const next = tokens.slice(i + 1).find(n => !n.op);
+    if (prev && (prev.num !== undefined || prev.paren === ')') && next && (next.num !== undefined || next.paren === '(')) {
+      cleaned.push(tk);
+    }
+  });
+  // 연산 기호가 연달아 나오면 마지막 것만 쓴다.
+  const seq = cleaned.filter((tk, i) => !(tk.op && cleaned[i + 1]?.op));
+  const numbers = seq.filter(tk => tk.num !== undefined).length;
+  if (numbers < 2 || !seq.some(tk => tk.op)) return null;
+  // 숫자가 기호 없이 이어지면(산식이 아닌 문장) 계산하지 않는다.
+  for (let i = 1; i < seq.length; i += 1) {
+    const a = seq[i - 1]; const b = seq[i];
+    const aValue = a.num !== undefined || a.paren === ')';
+    const bValue = b.num !== undefined || b.paren === '(';
+    if (aValue && bValue) return null;
+  }
+  // 사칙연산(곱셈·나눗셈 우선, 괄호 지원)
+  const out = []; const stack = [];
+  const prec = { '+': 1, '-': 1, '*': 2, '/': 2 };
+  for (const tk of seq) {
+    if (tk.num !== undefined) out.push(tk.num);
+    else if (tk.op) { while (stack.length && stack[stack.length - 1] !== '(' && prec[stack[stack.length - 1]] >= prec[tk.op]) out.push(stack.pop()); stack.push(tk.op); }
+    else if (tk.paren === '(') stack.push('(');
+    else { while (stack.length && stack[stack.length - 1] !== '(') out.push(stack.pop()); if (!stack.length) return null; stack.pop(); }
+  }
+  while (stack.length) { const op = stack.pop(); if (op === '(') return null; out.push(op); }
+  const st = [];
+  for (const tk of out) {
+    if (typeof tk === 'number') { st.push(tk); continue; }
+    const b = st.pop(); const a = st.pop();
+    if (a === undefined || b === undefined) return null;
+    st.push(tk === '+' ? a + b : tk === '-' ? a - b : tk === '*' ? a * b : (b === 0 ? NaN : a / b));
+  }
+  const result = st.length === 1 ? st[0] : NaN;
+  return Number.isFinite(result) && result >= 0 ? Math.round(result) : null;
+};
+
 // 항목은 항상 계정과목 순서(장부 분류 순서)로 묶어 보여 준다. 같은 계정과목 안에서는 사용자가 정한 순서를 유지한다.
 const sortByCategory = (lines, order) => {
   const rank = (category) => { const i = order.indexOf(category); return i < 0 ? order.length : i; };
@@ -209,7 +265,24 @@ export default function BudgetPage() {
             </select>
             <input type="text" value={l.item} onChange={e => updateLine(side, l.id, { item: e.target.value })} placeholder="세부 항목" aria-label="세부 항목" style={cellInput} />
             <input type="text" inputMode="numeric" value={formatInput(l.amount)} onChange={e => updateLine(side, l.id, { amount: toNumber(e.target.value) })} placeholder="미정" aria-label="예산 금액" style={{ ...cellInput, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700 }} />
-            <input type="text" value={l.note} onChange={e => updateLine(side, l.id, { note: e.target.value })} placeholder="산출 근거 등" aria-label="비고" style={cellInput} />
+            <div style={{ minWidth: 0, display: 'grid', gap: 3 }}>
+              <input type="text" value={l.note} onChange={e => updateLine(side, l.id, { note: e.target.value })} placeholder="산출 근거 (예: 2회 × 100명 × 5,000원)" aria-label="비고" style={cellInput} />
+              {(() => {
+                // 비고에 산식을 적으면 계산 결과를 보여 주고, 눌러서 예산 칸에 넣을 수 있다.
+                const computed = evaluateNote(l.note);
+                if (computed === null) return null;
+                const same = computed === (Number(l.amount) || 0);
+                return (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, color: same ? '#047857' : '#b45309', fontVariantNumeric: 'tabular-nums' }}>
+                    = {won(computed)}
+                    {same ? <span style={{ fontWeight: 600 }}>예산과 일치</span> : (
+                      <button type="button" onClick={() => updateLine(side, l.id, { amount: computed })} title="계산 결과를 예산 칸에 넣습니다"
+                        style={{ padding: '2px 8px', borderRadius: 6, border: '1px solid #fcd34d', background: '#fffbeb', color: '#92400e', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>예산에 적용</button>
+                    )}
+                  </span>
+                );
+              })()}
+            </div>
             <span style={{ display: 'inline-flex', gap: 2, justifyContent: 'flex-end' }}>
               <button type="button" aria-label="위로" title="같은 계정과목 안에서 위로" disabled={!canMove(side, index, -1)} onClick={() => moveLine(side, index, -1)} style={{ ...smallButton, padding: '4px 6px', opacity: canMove(side, index, -1) ? 1 : 0.35 }}>↑</button>
               <button type="button" aria-label="아래로" title="같은 계정과목 안에서 아래로" disabled={!canMove(side, index, 1)} onClick={() => moveLine(side, index, 1)} style={{ ...smallButton, padding: '4px 6px', opacity: canMove(side, index, 1) ? 1 : 0.35 }}>↓</button>
@@ -260,7 +333,7 @@ export default function BudgetPage() {
       <style>{`
         .budget-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
         .budget-lines, .budget-compare { display: grid; }
-        .budget-line { display: grid; grid-template-columns: 120px minmax(0, 1.2fr) 130px minmax(0, 1.6fr) 96px; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid #f1f5f9; }
+        .budget-line { display: grid; grid-template-columns: 120px minmax(0, 1.2fr) 130px minmax(0, 1.6fr) 96px; gap: 8px; align-items: start; padding: 6px 0; border-top: 1px solid #f1f5f9; }
         .budget-line-head { font-size: 12px; font-weight: 800; color: #64748b; border-top: none; }
         .budget-line-total { font-size: 14px; font-weight: 800; color: #0f172a; border-top: 2px solid #0f172a; padding-top: 10px; }
         .budget-compare-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px 110px 70px; gap: 8px; padding: 7px 0; border-top: 1px solid #f1f5f9; font-size: 13px; }
