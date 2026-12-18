@@ -271,15 +271,13 @@ export default function BudgetPage() {
               {(() => {
                 // 비고에 산식을 적으면 계산 결과를 보여 주고, 눌러서 예산 칸에 넣을 수 있다.
                 const computed = evaluateNote(l.note);
-                if (computed === null) return null;
-                const same = computed === (Number(l.amount) || 0);
+                // 예산과 같으면 아무것도 띄우지 않고, 다를 때만 알림과 적용 버튼을 보여 준다.
+                if (computed === null || computed === (Number(l.amount) || 0)) return null;
                 return (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, color: same ? '#047857' : '#b45309', fontVariantNumeric: 'tabular-nums' }}>
-                    = {won(computed)}
-                    {same ? <span style={{ fontWeight: 600 }}>예산과 일치</span> : (
-                      <button type="button" onClick={() => updateLine(side, l.id, { amount: computed })} title="계산 결과를 예산 칸에 넣습니다"
-                        style={{ padding: '2px 8px', borderRadius: 6, border: '1px solid #fcd34d', background: '#fffbeb', color: '#92400e', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>예산에 적용</button>
-                    )}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, color: '#b45309', fontVariantNumeric: 'tabular-nums' }}>
+                    계산 결과 {won(computed)} · 예산과 다름
+                    <button type="button" onClick={() => updateLine(side, l.id, { amount: computed })} title="계산 결과를 예산 칸에 넣습니다"
+                      style={{ padding: '2px 8px', borderRadius: 6, border: '1px solid #fcd34d', background: '#fffbeb', color: '#92400e', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>적용</button>
                   </span>
                 );
               })()}
