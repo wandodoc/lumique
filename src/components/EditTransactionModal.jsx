@@ -14,6 +14,9 @@ const newSplitItem = (type) => ({
   memberId: ''
 });
 
+import TxReceiptSection, { txReceiptKey } from './TxReceiptSection';
+import { firebaseStorage } from '../utils/firebaseStorage';
+
 export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0, onLinkExpenses = null }) {
   const { state, dispatch } = useApp();
   const { runWithAdmin } = useAuth();
@@ -33,6 +36,13 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
   const [showSplit, setShowSplit] = useState(false);
   const [showLinkPanel, setShowLinkPanel] = useState(false);
   const [linkSearch, setLinkSearch] = useState('');
+  // 이 거래에 직접 붙인 증빙 사진 수. 사진 추가·삭제는 즉시 저장되므로, 이 창의 저장 버튼이 옛 값으로 되돌리지 않게 따로 들고 있는다.
+  const [receiptCount, setReceiptCount] = useState(() => Number(tx?.receiptCount) || 0);
+  const changeReceiptCount = (count) => {
+    setReceiptCount(count);
+    const latest = transactions.find(x => x.id === tx.id) || tx;
+    dispatch({ type: 'UPDATE_TRANSACTION', tx: { ...latest, receipt: count > 0, receiptCount: count } });
+  };
   // 상계 거래는 여러 건을 묶을 수 있고, 이미 상계된 거래의 남은 잔액과도 묶을 수 있다.
   // 저장 형태: 상대 거래가 다른 곳에 묶여 있지 않으면 그쪽 linkedTxId가 이 거래를 가리키고,
   // 이미 다른 묶음에 속한 상대는 건드리지 않고 이 거래 쪽(linkedTxId / linkedTxIds)에만 연결을 적는다.
@@ -207,6 +217,8 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
         // 주 연결: 다른 묶음에 속하지 않은(서로 가리킬 수 있는) 상대를 우선하고, 없으면 첫 상대.
         linkedTxId: linkedIds.find(id => canPointBack(id)) || linkedIds[0] || '',
         linkedTxIds: [],
+        receipt: receiptCount > 0,
+        receiptCount,
         category: normalizedCategory,
         amount: tx.amount, // 금액은 원본 유지
         splitItems: showSplit 
@@ -263,6 +275,7 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
     if (window.confirm('정말 이 내역을 삭제하시겠습니까?')) {
       runWithAdmin(() => {
         dispatch({ type: 'DELETE_TRANSACTION', id: tx.id });
+        if (receiptCount > 0) firebaseStorage.deleteReceipt(txReceiptKey(tx.id)).catch(() => {});
         onClose();
       });
     }
@@ -559,6 +572,9 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
               </div>
             )}
           </div>
+
+          {/* ── 이 거래의 증빙 사진 ── */}
+          <TxReceiptSection txId={tx.id} count={receiptCount} onCountChange={changeReceiptCount} />
 
           {/* ── 공연 정산 지출 연결 (출금 거래만) ── */}
           {onLinkExpenses && tx.type !== 'income' && (
