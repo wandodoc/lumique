@@ -203,16 +203,17 @@ export default function BudgetPage() {
   );
 
   const renderCompare = (title, rows, budgetTotal, actualTotal, isIncome) => (
-    <div style={{ minWidth: 0 }}>
+    <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <h4 style={{ margin: '0 0 6px', fontSize: 13, fontWeight: 800, color: '#334155' }}>{title}</h4>
-      <div className="budget-compare">
+      {/* 수입·지출 표의 줄 수가 달라도 합계 줄은 같은 높이(맨 아래)에 오도록 한다 */}
+      <div className="budget-compare" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
         <div className="budget-compare-row budget-line-head"><span>계정과목</span><span style={{ textAlign: 'right' }}>예산</span><span style={{ textAlign: 'right' }}>실제</span><span style={{ textAlign: 'right' }}>{isIncome ? '달성률' : '집행률'}</span></div>
         {rows.length === 0 && <div style={{ padding: '14px 0', textAlign: 'center', color: '#94a3b8', fontSize: 12 }}>표시할 내용이 없습니다.</div>}
         {[...rows, { name: '합계', budget: budgetTotal, actual: actualTotal, total: true }].map(row => {
           const rate = row.budget > 0 ? Math.round((row.actual / row.budget) * 100) : null;
           const over = !isIncome && row.budget > 0 && row.actual > row.budget;
           return (
-            <div key={row.name} className="budget-compare-row" style={row.total ? { fontWeight: 800, borderTop: '2px solid #0f172a' } : undefined}>
+            <div key={row.name} className="budget-compare-row" style={row.total ? { fontWeight: 800, borderTop: '2px solid #0f172a', marginTop: 'auto' } : undefined}>
               <span>{row.name}</span>
               <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{won(row.budget)}</span>
               <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: over ? '#dc2626' : undefined }}>{won(row.actual)}</span>
