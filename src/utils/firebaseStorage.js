@@ -194,8 +194,10 @@ export const firebaseStorage = {
     }
   },
   // 공연 1건 추가/수정. 화면의 목록이 아니라 서버 최신 목록에 병합한다.
+  // 기존 공연은 통째로 바꾸지 않고 넘겨받은 필드만 덮어쓴다. 공연 수정 폼은 기본 정보(제목·일시·가격 등)만 알고 있어서,
+  // 통째로 바꾸면 폼에 없는 정산(settlement)·좌석 배치(tables)·후원금·뒤풀이 그룹 정보가 모두 지워진다 (2026-12-18 사고).
   upsertShow: (show) => readModifyWriteList('shows', list => (
-    list.some(s => sameId(s.id, show.id)) ? list.map(s => (sameId(s.id, show.id) ? show : s)) : [...list, show]
+    list.some(s => sameId(s.id, show.id)) ? list.map(s => (sameId(s.id, show.id) ? { ...s, ...show } : s)) : [...list, show]
   )),
   // Backfill-only insert: never replaces an existing show and never recreates
   // a missing main document. Explicit aliases are considered the same identity.
