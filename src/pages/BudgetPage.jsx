@@ -255,7 +255,7 @@ export default function BudgetPage() {
       </div>
       <div className="budget-lines">
         <div className="budget-line budget-line-head">
-          <span>계정과목</span><span>세부 항목</span><span style={{ textAlign: 'right' }}>예산</span><span>비고</span><span />
+          <span>계정과목</span><span>세부 항목</span><span style={{ textAlign: 'right' }}>예산</span><span>비고 <span style={{ fontWeight: 600, color: '#94a3b8' }}>· 산식을 적으면 자동 계산 (예: 2회 × 100명 × 5,000원)</span></span><span />
         </div>
         {budget[side].length === 0 && <div style={{ padding: '18px 0', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>항목이 없습니다. '+ 항목 추가'로 시작하세요.</div>}
         {budget[side].map((l, index) => (
@@ -267,7 +267,7 @@ export default function BudgetPage() {
             <input type="text" value={l.item} onChange={e => updateLine(side, l.id, { item: e.target.value })} placeholder="세부 항목" aria-label="세부 항목" style={cellInput} />
             <input type="text" inputMode="numeric" value={formatInput(l.amount)} onChange={e => updateLine(side, l.id, { amount: toNumber(e.target.value) })} placeholder="미정" aria-label="예산 금액" style={{ ...cellInput, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700 }} />
             <div style={{ minWidth: 0, display: 'grid', gap: 3 }}>
-              <input type="text" value={l.note} onChange={e => updateLine(side, l.id, { note: e.target.value })} placeholder="산출 근거 (예: 2회 × 100명 × 5,000원)" aria-label="비고" style={cellInput} />
+              <input type="text" value={l.note} onChange={e => updateLine(side, l.id, { note: e.target.value })} aria-label="비고" style={cellInput} />
               {(() => {
                 // 비고에 산식을 적으면 계산 결과를 보여 주고, 눌러서 예산 칸에 넣을 수 있다.
                 const computed = evaluateNote(l.note);
