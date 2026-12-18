@@ -255,7 +255,7 @@ export default function BudgetPage() {
       </div>
       <div className="budget-lines">
         <div className="budget-line budget-line-head">
-          <span>계정과목</span><span>세부 항목</span><span style={{ textAlign: 'right' }}>예산</span><span>비고 <span style={{ fontWeight: 600, color: '#94a3b8' }}>· 산식을 적으면 자동 계산 (예: 2회 × 100명 × 5,000원)</span></span><span />
+          <span>계정과목</span><span>세부 항목</span><span style={{ textAlign: 'center' }}>예산</span><span style={{ paddingLeft: 8 }}>비고 <span style={{ fontWeight: 600, color: '#94a3b8' }}>· 산식을 적으면 자동 계산 (예: 2회 × 100명 × 5,000원)</span></span><span />
         </div>
         {budget[side].length === 0 && <div style={{ padding: '18px 0', textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>항목이 없습니다. '+ 항목 추가'로 시작하세요.</div>}
         {budget[side].map((l, index) => (
