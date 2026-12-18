@@ -454,4 +454,25 @@ export const firebaseStorage = {
       return false;
     }
   },
+
+  // ── 연간 예산: 연도별 별도 문서(budget_<연도>) ──
+  // 반환: 저장된 예산 객체 | null(아직 없음) | undefined(읽기 실패 — "없음"과 구분해 빈 내용으로 덮어쓰지 않게 한다)
+  loadBudget: async (year) => {
+    try {
+      const snap = await getDoc(doc(db, 'club_ledger', `budget_${year}`));
+      return snap.exists() ? snap.data() : null;
+    } catch (e) {
+      console.error('Firebase Load Budget Error:', e);
+      return undefined;
+    }
+  },
+  saveBudget: async (year, budget) => {
+    try {
+      await setDoc(doc(db, 'club_ledger', `budget_${year}`), { ...clone(budget), year, updatedAt: new Date().toISOString() });
+      return true;
+    } catch (e) {
+      console.error('Firebase Save Budget Error:', e);
+      return false;
+    }
+  },
 };

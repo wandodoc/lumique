@@ -69,7 +69,7 @@ export default function Layout({ children }) {
             { 
               key: 'dues', 
               title: '회비 관리', 
-              paths: ['/admin/ledger', '/admin/dues', '/admin/analytics'],
+              paths: ['/admin/ledger', '/admin/dues', '/admin/analytics', '/admin/budget'],
               icon: <svg viewBox="0 0 24 24"><path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             },
             { 
@@ -193,6 +193,7 @@ export default function Layout({ children }) {
           { id: 'ledger', label: '입출금 내역', icon: '📋', path: '/admin/ledger' },
           { id: 'dues', label: '납부 현황', icon: '✅', path: '/admin/dues' },
           { id: 'analytics', label: '요약', icon: '📊', path: '/admin/analytics' },
+          { id: 'budget', label: '예산', icon: '🧮', path: '/admin/budget' },
         ].map(item => (
           <button key={item.id} 
             className={`submenu-item ${currentPath === item.path ? 'active' : ''}`}
@@ -228,7 +229,7 @@ export default function Layout({ children }) {
         {MOBILE_TABS.map(t => {
           const isActive = (() => {
             if (t.id === 'home') return currentPath === '/admin' || currentPath === '/admin/';
-            if (t.id === 'dues_group') return ['/admin/ledger', '/admin/dues', '/admin/analytics'].includes(currentPath);
+            if (t.id === 'dues_group') return ['/admin/ledger', '/admin/dues', '/admin/analytics', '/admin/budget'].includes(currentPath);
             if (t.id === 'activity_group') return ['/admin/members', '/admin/concerts', '/admin/calendar'].includes(currentPath) || currentPath.startsWith('/admin/concerts/');
             if (t.id === 'settings') return currentPath === '/admin/settings';
             return currentPath === t.path;

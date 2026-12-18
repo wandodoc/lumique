@@ -48,6 +48,10 @@ export default async function handler(req, res) {
       title: 'Lumique 재정 요약',
       desc: '회비 수입, 공연 수익, 지출 내역의 월별 요약 및 재정 통계를 확인합니다.'
     },
+    'budget': {
+      title: 'Lumique 예산',
+      desc: '연간 예산과 실제 수입·지출을 비교합니다.'
+    },
     'calendar': {
       title: 'Lumique 연습 일정',
       desc: '정기 연습곡 마스터 현황 및 동아리 일정(연습/공연/뒤풀이)을 조율합니다.'

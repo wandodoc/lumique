@@ -16,6 +16,7 @@ const MembersPage = lazy(() => import('./pages/MembersPage'));
 const TransactionPage = lazy(() => import('./pages/TransactionPage'));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const BudgetPage = lazy(() => import('./pages/BudgetPage'));
 const CalendarPage = lazy(() => import('./pages/CalendarPage'));
 const PerformancePage = lazy(() => import('./pages/PerformancePage'));
 const ReservationManagementPage = lazy(() => import('./pages/ReservationManagementPage'));
@@ -100,6 +101,7 @@ export default function App() {
                     <Route path="dues" element={<MemberDuesPage />} />
                     <Route path="ledger" element={<TransactionPageWrapper />} />
                     <Route path="analytics" element={<AnalyticsPage />} />
+                    <Route path="budget" element={<BudgetPage />} />
                     <Route path="settings" element={<SettingsPage />} />
                     <Route path="*" element={<DashboardPageWrapper />} />
                   </Routes>
