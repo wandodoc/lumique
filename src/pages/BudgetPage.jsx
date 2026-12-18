@@ -50,7 +50,8 @@ const normalizeBudget = (data) => ({
 const UNIT = { '억': 100000000, '만': 10000, '천': 1000 };
 const OPS = { '×': '*', 'x': '*', 'X': '*', '*': '*', '＊': '*', '÷': '/', '/': '/', '+': '+', '＋': '+', '-': '-', '−': '-', '–': '-' };
 const evaluateNote = (text) => {
-  const src = String(text || '');
+  // 숫자가 없는 괄호는 설명(예: "2회(공연)")이므로 계산에서 뺀다. 숫자가 든 괄호만 묶음으로 계산한다.
+  const src = String(text || '').replace(/[（]/g, '(').replace(/[）]/g, ')').replace(/\([^()\d]*\)/g, ' ');
   const tokens = [];
   const re = /(\d[\d,]*(?:\.\d+)?)\s*(억|만|천)?|([×xX*＊÷/+＋\-−–()])/g;
   let m;
