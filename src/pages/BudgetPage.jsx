@@ -45,6 +45,12 @@ const normalizeBudget = (data) => ({
   income: (Array.isArray(data?.income) ? data.income : []).map(l => ({ id: l.id || newId(), category: String(l.category || ''), item: String(l.item || ''), amount: Number(l.amount) || 0, note: String(l.note || '') })),
   expense: (Array.isArray(data?.expense) ? data.expense : []).map(l => ({ id: l.id || newId(), category: String(l.category || ''), item: String(l.item || ''), amount: Number(l.amount) || 0, note: String(l.note || '') })),
 });
+// 항목은 항상 계정과목 순서(장부 분류 순서)로 묶어 보여 준다. 같은 계정과목 안에서는 사용자가 정한 순서를 유지한다.
+const sortByCategory = (lines, order) => {
+  const rank = (category) => { const i = order.indexOf(category); return i < 0 ? order.length : i; };
+  return lines.map((l, index) => ({ l, index })).sort((a, b) => (rank(a.l.category) - rank(b.l.category)) || (a.index - b.index)).map(x => x.l);
+};
+const sortBudget = (budget) => ({ ...budget, income: sortByCategory(budget.income, INCOME_CATEGORIES), expense: sortByCategory(budget.expense, EXPENSE_CATEGORIES) });
 const sumOf = (lines) => lines.reduce((sum, l) => sum + (Number(l.amount) || 0), 0);
 
 const cellInput = { width: '100%', boxSizing: 'border-box', padding: '7px 8px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 13, background: '#fff', minWidth: 0 };
@@ -71,11 +77,11 @@ export default function BudgetPage() {
       if (cancelled) return;
       if (data === undefined) { setStatus('error'); return; }
       if (data) {
-        const loaded = normalizeBudget(data);
+        const loaded = sortBudget(normalizeBudget(data));
         setBudget(loaded);
         setSavedJson(JSON.stringify(loaded));
       } else {
-        setBudget(year === 2027 ? DRAFT_2027() : emptyBudget());
+        setBudget(sortBudget(year === 2027 ? DRAFT_2027() : emptyBudget()));
         setSavedJson('');
       }
       setStatus('ready');
@@ -113,17 +119,33 @@ export default function BudgetPage() {
     if (previous === undefined) { setMessage('전년도 예산을 불러오지 못했습니다. 네트워크를 확인해 주세요.'); return; }
     if (!previous) { setMessage(`${year - 1}년에 저장된 예산이 없습니다.`); return; }
     const base = normalizeBudget(previous);
-    setBudget(prev => ({ ...prev, income: base.income.map(l => ({ ...l, id: newId() })), expense: base.expense.map(l => ({ ...l, id: newId() })) }));
+    setBudget(prev => sortBudget({ ...prev, income: base.income.map(l => ({ ...l, id: newId() })), expense: base.expense.map(l => ({ ...l, id: newId() })) }));
     setMessage(`${year - 1}년 예산 항목을 가져왔습니다. 금액을 고친 뒤 저장해 주세요.`);
   };
 
-  const updateLine = (side, id, patch) => setBudget(prev => ({ ...prev, [side]: prev[side].map(l => (l.id === id ? { ...l, ...patch } : l)) }));
-  const addLine = (side) => setBudget(prev => ({ ...prev, [side]: [...prev[side], line(side === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0], '', 0, '')] }));
+  const orderOf = (side) => (side === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES);
+  // 계정과목을 바꾸면 그 계정과목 묶음의 맨 아래로 옮겨진다.
+  const updateLine = (side, id, patch) => setBudget(prev => {
+    const next = prev[side].map(l => (l.id === id ? { ...l, ...patch } : l));
+    return { ...prev, [side]: patch.category !== undefined ? sortByCategory(next, orderOf(side)) : next };
+  });
+  // 새 항목은 맨 아래 항목과 같은 계정과목으로 시작해 목록 끝에 붙는다 (계정과목을 고르면 해당 묶음으로 이동).
+  const addLine = (side) => setBudget(prev => {
+    const last = prev[side][prev[side].length - 1];
+    const next = [...prev[side], line(last?.category || orderOf(side)[0], '', 0, '')];
+    return { ...prev, [side]: sortByCategory(next, orderOf(side)) };
+  });
   const removeLine = (side, id) => setBudget(prev => ({ ...prev, [side]: prev[side].filter(l => l.id !== id) }));
+  // 화살표는 같은 계정과목 안에서만 순서를 바꾼다.
+  const canMove = (side, index, dir) => {
+    const list = budget[side];
+    const target = index + dir;
+    return target >= 0 && target < list.length && list[target].category === list[index].category;
+  };
   const moveLine = (side, index, dir) => setBudget(prev => {
     const list = [...prev[side]];
     const target = index + dir;
-    if (target < 0 || target >= list.length) return prev;
+    if (target < 0 || target >= list.length || list[target].category !== list[index].category) return prev;
     [list[index], list[target]] = [list[target], list[index]];
     return { ...prev, [side]: list };
   });
@@ -189,8 +211,8 @@ export default function BudgetPage() {
             <input type="text" inputMode="numeric" value={formatInput(l.amount)} onChange={e => updateLine(side, l.id, { amount: toNumber(e.target.value) })} placeholder="미정" aria-label="예산 금액" style={{ ...cellInput, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 700 }} />
             <input type="text" value={l.note} onChange={e => updateLine(side, l.id, { note: e.target.value })} placeholder="산출 근거 등" aria-label="비고" style={cellInput} />
             <span style={{ display: 'inline-flex', gap: 2, justifyContent: 'flex-end' }}>
-              <button type="button" aria-label="위로" disabled={index === 0} onClick={() => moveLine(side, index, -1)} style={{ ...smallButton, padding: '4px 6px', opacity: index === 0 ? 0.35 : 1 }}>↑</button>
-              <button type="button" aria-label="아래로" disabled={index === budget[side].length - 1} onClick={() => moveLine(side, index, 1)} style={{ ...smallButton, padding: '4px 6px', opacity: index === budget[side].length - 1 ? 0.35 : 1 }}>↓</button>
+              <button type="button" aria-label="위로" title="같은 계정과목 안에서 위로" disabled={!canMove(side, index, -1)} onClick={() => moveLine(side, index, -1)} style={{ ...smallButton, padding: '4px 6px', opacity: canMove(side, index, -1) ? 1 : 0.35 }}>↑</button>
+              <button type="button" aria-label="아래로" title="같은 계정과목 안에서 아래로" disabled={!canMove(side, index, 1)} onClick={() => moveLine(side, index, 1)} style={{ ...smallButton, padding: '4px 6px', opacity: canMove(side, index, 1) ? 1 : 0.35 }}>↓</button>
               <button type="button" aria-label="항목 삭제" onClick={() => removeLine(side, l.id)} style={{ ...smallButton, padding: '4px 7px', color: '#dc2626', borderColor: '#fca5a5' }}>✕</button>
             </span>
           </div>
