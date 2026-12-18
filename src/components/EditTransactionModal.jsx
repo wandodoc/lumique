@@ -21,6 +21,11 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
   const { state, dispatch } = useApp();
   const { runWithAdmin } = useAuth();
   const { members, transactions } = state;
+  // 이 거래와 연결된 정산 지출이 있는 공연들 (티켓 관리로 바로 이동하는 버튼용)
+  const linkedShows = useMemo(
+    () => (state.shows || []).filter(show => (Array.isArray(show?.settlement?.expenses) ? show.settlement.expenses : []).some(e => e?.tx?.id === tx?.id)),
+    [state.shows, tx]
+  );
 
   const [formData, setFormData] = useState({
     category: '',
@@ -588,6 +593,16 @@ export default function EditTransactionModal({ tx, onClose, expenseLinkCount = 0
                 </button>
               </div>
               <div style={{ fontSize: 11, color: 'var(--slate-500)', marginTop: 4 }}>공연 정산에 기록한 지출과 이 출금의 연결 내역·증빙을 봅니다.</div>
+              {linkedShows.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                  {linkedShows.map(show => (
+                    <button key={show.id} type="button" title="새 탭에서 이 공연의 티켓 관리(공연 정산)를 엽니다" onClick={() => window.open(`/manage/${show.id}?title=${encodeURIComponent(show.title || '')}`, '_blank')}
+                      style={{ fontSize: 12, fontWeight: 700, borderRadius: 6, padding: '6px 10px', cursor: 'pointer', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {show.title || '공연'} 티켓 관리로 이동 ↗
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

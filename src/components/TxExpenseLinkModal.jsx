@@ -141,6 +141,14 @@ export default function TxExpenseLinkModal({ tx, shows, transactions = [], onClo
             </div>
             <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 10, display: 'grid', gap: 8 }}>
               {compareLine(linkedRows.length, linkedTotal)}
+              <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {[...new Map(linkedRows.map(row => [row.show.id, row.show])).values()].map(show => (
+                  <button key={show.id} type="button" title="새 탭에서 이 공연의 티켓 관리(공연 정산)를 엽니다" onClick={() => window.open(`/manage/${show.id}?title=${encodeURIComponent(show.title || '')}`, '_blank')}
+                    style={{ fontSize: 12, fontWeight: 700, borderRadius: 6, padding: '6px 10px', cursor: 'pointer', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {show.title || '공연'} 티켓 관리로 이동 ↗
+                  </button>
+                ))}
+              </div>
               <div style={{ display: 'flex', gap: 10 }}>
                 <button type="button" className="btn-secondary" onClick={onClose} style={{ flex: 2, margin: 0 }}>닫기</button>
                 <button type="button" className="btn-secondary" onClick={() => setEditing(true)} style={{ flex: 1, margin: 0 }}>편집</button>
